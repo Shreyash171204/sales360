@@ -18,7 +18,6 @@ export default async function RenewalsPage() {
   }
 
   const rows = upcomingRenewals(user);
-  const soon = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString();
 
   return (
     <div className="stack">
@@ -41,7 +40,9 @@ export default async function RenewalsPage() {
           renewalStatus: string;
         };
 
-        const due = item.endDate <= soon;
+         const reminderDate = new Date(`${item.endDate.slice(0, 10)}T00:00:00`);
+         reminderDate.setDate(reminderDate.getDate() - item.renewalLeadDays);
+         const due = new Date() >= reminderDate;
 
         return (
           <article key={item.id} className="card">

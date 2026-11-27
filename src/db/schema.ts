@@ -356,7 +356,8 @@ create table if not exists contracts (
   value real,
   currency text,
   owner_id text,
-  renewal_lead_days integer not null default 30,
+  renewal_lead_days integer not null default 90,
+  poc text,
   renewal_status text not null default 'Not Started',
   notes text,
   created_at text not null,
@@ -476,4 +477,13 @@ create index if not exists idx_accounts_tenant on accounts(tenant_id);
 create index if not exists idx_opps_tenant on opportunities(tenant_id, status);
 create index if not exists idx_activities_owner on activities(tenant_id, owner_id, status);
 create index if not exists idx_audit_tenant on audit_events(tenant_id, created_at);
+
+create table if not exists renewal_reminders (
+  id text primary key,
+  tenant_id text not null,
+  contract_id text not null,
+  reminder_date text not null,
+  sent_at text not null,
+  unique (contract_id, reminder_date)
+);
 `;

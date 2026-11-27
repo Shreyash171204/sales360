@@ -38,7 +38,9 @@ function ensureLeadColumns(db: DatabaseSync) {
   if (!contractColumns.has("renewal_status")) {
     db.exec("alter table contracts add column renewal_status text not null default 'Not Started'");
   }
-
+  if (!contractColumns.has("poc")) {
+  db.exec("alter table contracts add column poc text");
+  }
   const columns = new Set(
     (db.prepare("pragma table_info(leads)").all() as { name: string }[]).map((column) => column.name),
   );
@@ -106,4 +108,14 @@ export function transaction<T>(fn: () => T): T {
     db.exec("ROLLBACK");
     throw error;
   }
+    db.exec(`
+    create table if not exists renewal_reminders (
+      id text primary key,
+      tenant_id text not null,
+      contract_id text not null,
+      reminder_date text not null,
+      sent_at text not null,
+      unique (contract_id, reminder_date)
+    )
+  `);
 }
