@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canApprove, canWrite } from "@/lib/permissions";
@@ -161,26 +162,44 @@ export async function markProposalSent(formData: FormData) {
   redirect(`/proposals/${id}?notice=Proposal marked sent`);
 }
 
+
 export async function saveContract(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
   if (!canWrite(user.role, "contracts")) return { error: "You do not have access to edit contracts." };
+
   const name = text(formData.get("name"));
   const accountId = text(formData.get("accountId"));
   const start = text(formData.get("startDate"));
   const end = text(formData.get("endDate"));
+  const poc = text(formData.get("poc"));
+
   const fields: Record<string, string> = {};
   if (!name) fieldError(fields, "name", "Contract name is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+
+  const account = one(
+    `select id from accounts where id = ? and tenant_id = ?`,
+    accountId,
+    user.tenantId,
+  );
+
   if (!account) fieldError(fields, "accountId", "Choose an account.");
   if (!start || !end) fieldError(fields, "startDate", "Effective dates are required.");
-  if (start && end && end < start) fieldError(fields, "endDate", "End date cannot precede the effective date.");
+  if (start && end && end < start) {
+    fieldError(fields, "endDate", "End date cannot precede the effective date.");
+  }
+
   if (Object.keys(fields).length) return { fieldErrors: fields };
+
   const now = nowIso();
   const id = nid("ctr");
-  const lead = Number(text(formData.get("renewalLeadDays")) || "30");
+  const lead = Number(text(formData.get("renewalLeadDays")) || "90");
+
   run(
-    `insert into contracts (id, tenant_id, account_id, proposal_id, name, status, start_date, end_date, value, currency, owner_id, renewal_lead_days, notes, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    `insert into contracts
+     (id, tenant_id, account_id, proposal_id, name, status, start_date, end_date,
+      value, currency, owner_id, renewal_lead_days, renewal_status, poc,
+      notes, created_at, updated_at, version)
+     values (?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, ?, ?, 'Not Started', ?, ?, ?, ?, 1)`,
     id,
     user.tenantId,
     accountId,
@@ -191,12 +210,15 @@ export async function saveContract(_prev: ActionState, formData: FormData): Prom
     numberValue(formData.get("value")),
     user.currency,
     user.id,
-    Number.isFinite(lead) ? lead : 30,
+    Number.isFinite(lead) && lead > 0 ? lead : 90,
+    poc || null,
     text(formData.get("notes")) || null,
     now,
     now,
   );
-  const owner = text(formData.get("ownerId")) || user.id;
+
+  const owner = user.id;
+
   notify({
     tenantId: user.tenantId,
     userId: owner,
@@ -204,30 +226,189 @@ export async function saveContract(_prev: ActionState, formData: FormData): Prom
     body: `${name} will remind you ${lead} days before it ends.`,
     href: "/renewals",
   });
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "contract", recordId: id, summary: `Registered contract ${name}.` });
+
+  audit({
+    tenantId: user.tenantId,
+    actorId: user.id,
+    action: "create",
+    recordType: "contract",
+    recordId: id,
+    summary: `Registered contract ${name}.`,
+  });
+
   redirect("/contracts?notice=Contract registered");
+}
+
+
+export async function saveCampaign(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await getCurrentUser();
+
+  if (!canWrite(user.role, "campaigns")) {
+    return { error: "You do not have access to edit campaigns." };
+  }
+
+  const name = text(formData.get("name"));
+  const start = text(formData.get("startDate"));
+  const end = text(formData.get("endDate"));
+
+  const fields: Record<string, string> = {};
+
+  if (!name) fieldError(fields, "name", "Campaign name is required.");
+
+  if (start && end && end < start) {
+    fieldError(fields, "endDate", "End date cannot precede the start date.");
+  }
+
+  if (Object.keys(fields).length) {
+    return { fieldErrors: fields };
+  }
+
+  const id = nid("camp");
+  const now = nowIso();
+
+  run(
+    `insert into campaigns
+     (id, tenant_id, name, objective, type, owner_id, start_date, end_date,
+      budget, status, attribution, created_at, updated_at, version)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, 1)`,
+    id,
+    user.tenantId,
+    name,
+    text(formData.get("objective")) || null,
+    text(formData.get("type")) || "Email",
+    user.id,
+    start || null,
+    end || null,
+    numberValue(formData.get("budget")),
+    now,
+    now,
+  );
+
+  const contacts = formData
+    .getAll("contactId")
+    .map((value) => text(value))
+    .filter(Boolean);
+
+  for (const contactId of contacts) {
+    const contact = one<{ consent: string }>(
+      `select consent from contacts where id = ? and tenant_id = ?`,
+      contactId,
+      user.tenantId,
+    );
+
+    if (!contact) continue;
+
+    run(
+      `insert into campaign_members
+       (id, campaign_id, contact_id, status, stage)
+       values (?, ?, ?, ?, ?)`,
+      nid("cm"),
+      id,
+      contactId,
+      contact.consent === "opted_out" ? "Suppressed" : "Ready",
+      contact.consent === "opted_out" ? "Suppressed" : "New",
+    );
+  }
+
+  audit({
+    tenantId: user.tenantId,
+    actorId: user.id,
+    action: "create",
+    recordType: "campaign",
+    recordId: id,
+    summary: `Created campaign ${name}.`,
+  });
+
+  redirect(`/campaigns/${id}?notice=Campaign saved. Opted-out contacts are suppressed.`);
+}
+
+export async function updateCampaignMemberStage(
+  formData: FormData,
+): Promise<void> {
+  const user = await getCurrentUser();
+
+  if (!canWrite(user.role, "campaigns")) {
+    return;
+  }
+
+  const memberId = text(formData.get("memberId"));
+  const stage = text(formData.get("stage"));
+
+  if (!memberId || !["New", "Suppressed"].includes(stage)) {
+    return;
+  }
+
+  const member = one<{ id: string; campaignId: string }>(
+    `select id, campaign_id as campaignId
+     from campaign_members
+     where id = ?`,
+    memberId,
+  );
+
+  if (!member) return;
+
+  const campaign = one<{ id: string }>(
+    `select id from campaigns where id = ? and tenant_id = ?`,
+    member.campaignId,
+    user.tenantId,
+  );
+
+  if (!campaign) return;
+
+  run(
+    `update campaign_members set stage = ? where id = ?`,
+    stage,
+    memberId,
+  );
+
+  audit({
+    tenantId: user.tenantId,
+    actorId: user.id,
+    action: "stage",
+    recordType: "campaign_member",
+    recordId: memberId,
+    summary: `Campaign member moved to ${stage}.`,
+  });
 }
 
 export async function saveCase(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
   if (!canWrite(user.role, "cases")) return { error: "You do not have access to edit cases." };
+
   const subject = text(formData.get("subject"));
   const accountId = text(formData.get("accountId"));
   const description = text(formData.get("description"));
   const priority = text(formData.get("priority"));
   const fields: Record<string, string> = {};
+
   if (!subject) fieldError(fields, "subject", "Subject is required.");
   if (!description) fieldError(fields, "description", "Description is required.");
   if (!priority) fieldError(fields, "priority", "Priority is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+
+  const account = one(
+    `select id from accounts where id = ? and tenant_id = ?`,
+    accountId,
+    user.tenantId,
+  );
+
   if (!account) fieldError(fields, "accountId", "Choose an account.");
+
   const status = text(formData.get("status")) || "New";
-  if (status === "Closed" && !text(formData.get("resolution"))) fieldError(fields, "resolution", "Closed cases need a resolution.");
+
+  if (status === "Closed" && !text(formData.get("resolution"))) {
+    fieldError(fields, "resolution", "Closed cases need a resolution.");
+  }
+
   if (Object.keys(fields).length) return { fieldErrors: fields };
+
   const hours = priority === "High" ? 8 : priority === "Low" ? 72 : 24;
   const sla = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
   const now = nowIso();
   const id = text(formData.get("id")) || nid("case");
+
   if (text(formData.get("id"))) {
     const ok = changed(
       run(
@@ -246,6 +427,7 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
         Number(formData.get("version")),
       ),
     );
+
     if (!ok) return { error: CONFLICT };
   } else {
     run(
@@ -267,7 +449,9 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
       now,
     );
   }
+
   const note = text(formData.get("note"));
+
   if (note) {
     run(
       `insert into case_notes (id, case_id, author_id, body, visibility, created_at) values (?, ?, ?, ?, ?, ?)`,
@@ -279,49 +463,62 @@ export async function saveCase(_prev: ActionState, formData: FormData): Promise<
       now,
     );
   }
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "case", recordType: "case", recordId: id, summary: `Case ${subject} is ${status}.` });
+
+  audit({
+    tenantId: user.tenantId,
+    actorId: user.id,
+    action: "case",
+    recordType: "case",
+    recordId: id,
+    summary: `Case ${subject} is ${status}.`,
+  });
+
   redirect(`/cases/${id}?notice=Case saved`);
 }
 
-export async function saveCampaign(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function updateRenewalStatus(formData: FormData): Promise<void> {
   const user = await getCurrentUser();
-  if (!canWrite(user.role, "campaigns")) return { error: "You do not have access to edit campaigns." };
-  const name = text(formData.get("name"));
-  const start = text(formData.get("startDate"));
-  const end = text(formData.get("endDate"));
-  const fields: Record<string, string> = {};
-  if (!name) fieldError(fields, "name", "Campaign name is required.");
-  if (start && end && end < start) fieldError(fields, "endDate", "End date cannot precede the start date.");
-  if (Object.keys(fields).length) return { fieldErrors: fields };
-  const id = nid("camp");
-  const now = nowIso();
-  run(
-    `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, created_at, updated_at, version)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'First touch', ?, ?, 1)`,
-    id,
+
+  if (!canWrite(user.role, "contracts")) return;
+
+  const contractId = text(formData.get("contractId"));
+  const renewalStatus = text(formData.get("renewalStatus"));
+
+  const allowedStatuses = [
+    "Not Started",
+    "In Discussion",
+    "Renewed",
+    "Not Renewing",
+  ];
+
+  if (!contractId || !allowedStatuses.includes(renewalStatus)) return;
+
+  const contract = one<{ id: string }>(
+    `select id from contracts where id = ? and tenant_id = ?`,
+    contractId,
     user.tenantId,
-    name,
-    text(formData.get("objective")) || null,
-    text(formData.get("type")) || "Email",
-    user.id,
-    start || null,
-    end || null,
-    numberValue(formData.get("budget")),
-    now,
-    now,
   );
-  const contacts = formData.getAll("contactId").map((value) => text(value)).filter(Boolean);
-  for (const contactId of contacts) {
-    const contact = one<{ consent: string }>(`select consent from contacts where id = ? and tenant_id = ?`, contactId, user.tenantId);
-    if (!contact) continue;
-    run(
-      `insert into campaign_members (id, campaign_id, contact_id, status) values (?, ?, ?, ?)`,
-      nid("cm"),
-      id,
-      contactId,
-      contact.consent === "opted_out" ? "Suppressed" : "Ready",
-    );
-  }
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "campaign", recordId: id, summary: `Created campaign ${name}.` });
-  redirect(`/campaigns/${id}?notice=Campaign saved. Opted-out contacts are suppressed.`);
+
+  if (!contract) return;
+
+  run(
+    `update contracts
+     set renewal_status = ?, updated_at = ?, version = version + 1
+     where id = ? and tenant_id = ?`,
+    renewalStatus,
+    nowIso(),
+    contractId,
+    user.tenantId,
+  );
+
+  revalidatePath("/renewals");
+
+  audit({
+    tenantId: user.tenantId,
+    actorId: user.id,
+    action: "renewal_status",
+    recordType: "contract",
+    recordId: contractId,
+    summary: "Renewal status changed to " + renewalStatus + ".",
+  });
 }

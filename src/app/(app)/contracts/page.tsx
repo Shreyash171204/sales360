@@ -29,15 +29,16 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
             { name: "accountId", label: "Account", type: "select", required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
             { name: "startDate", label: "Effective", type: "date", required: true },
             { name: "endDate", label: "End", type: "date", required: true },
-            { name: "value", label: "Value", type: "number" },
-            { name: "renewalLeadDays", label: "Remind this many days before end", type: "number", defaultValue: "30" },
+            { name: "value", label: "Revenue", type: "number" },
+            { name: "poc", label: "Point of Contact (POC)" },
+            { name: "renewalLeadDays", label: "Reminder before contract ends (days)", type: "number", defaultValue: "90" },
             { name: "notes", label: "Notes", type: "textarea", wide: true },
           ]}
         />
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{["Contract", "Account", "Ends", "Value", "Owner"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{["Contract", "Account", "Ends", "Revenue", "Owner"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
             {rows.map((row) => {
               const item = row as Record<string, string | number>;
