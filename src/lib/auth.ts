@@ -4,7 +4,8 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { one, run } from "@/db";
 import { hoursFromNow, nid, nowIso, token } from "./records";
-import { ROLES, type Role, type SessionUser } from "./types";
+import { normalizeStoredRole } from "./permissions";
+import { type Role, type SessionUser } from "./types";
 
 const SESSION = "sales360_session";
 const MFA = "sales360_mfa";
@@ -78,13 +79,14 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     value,
     nowIso(),
   );
-  if (!row || row.status !== "active" || !ROLES.includes(row.role as Role)) return null;
+  const role = row ? normalizeStoredRole(row.role) : null;
+  if (!row || row.status !== "active" || !role) return null;
   return {
     id: row.id,
     tenantId: row.tenantId,
     name: row.name,
     email: row.email,
-    role: row.role as Role,
+    role,
     team: row.team ?? "",
     title: row.title ?? "",
     status: row.status,

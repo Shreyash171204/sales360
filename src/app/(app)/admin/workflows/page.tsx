@@ -5,6 +5,7 @@ import { saveRule, setRuleActive } from "@/lib/actions/workspace";
 import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen } from "@/lib/format";
+import { canManageTenant } from "@/lib/permissions";
 import { listRules, listRuns, stagesFor } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -12,7 +13,7 @@ export const instant = false;
 
 export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
+  if (!canManageTenant(user.role)) redirect("/dashboard?notice=You do not have access to that area");
   const rules = await listRules(user.tenantId);
   const runs = await listRuns(user.tenantId);
   const sp = await searchParams;

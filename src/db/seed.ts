@@ -54,13 +54,13 @@ export async function seedIfEmpty(db: Database) {
     );
 
     const people: [string, string, string, string, string, string, string][] = [
-      [PRIYA, "Priya Shah", "info@sassinnovations.com", "owner", "Leadership", "Managing Director", "+91 98000 10001"],
+      [PRIYA, "Priya Shah", "info@sassinnovations.com", "super_admin", "Leadership", "Managing Director", "+91 98000 10001"],
       [ARUN, "Arun Mehta", "arun.mehta@northstar.example", "manager", "Sales", "Sales Manager", "+91 98000 10002"],
-      [LEAH, "Leah Okonkwo", "leah.okonkwo@northstar.example", "bdm", "Sales", "Business Development Manager", "+91 98000 10003"],
-      [ROHAN, "Rohan Iyer", "rohan.iyer@northstar.example", "recruiter", "Resourcing", "Lead Recruiter", "+91 98000 10004"],
-      [MAYA, "Maya Chen", "maya.chen@northstar.example", "delivery", "Delivery", "Account Manager", "+91 98000 10005"],
-      [NORA, "Nora Khan", "nora.khan@northstar.example", "finance", "Commercial", "Commercial Lead", "+91 98000 10006"],
-      [SAM, "Sam Patel", "sam.patel@northstar.example", "auditor", "Assurance", "Internal Auditor", "+91 98000 10007"],
+      [LEAH, "Leah Okonkwo", "leah.okonkwo@northstar.example", "sales_executive", "Sales", "Sales Executive", "+91 98000 10003"],
+      [ROHAN, "Rohan Iyer", "rohan.iyer@northstar.example", "admin", "Operations", "Workspace Admin", "+91 98000 10004"],
+      [MAYA, "Maya Chen", "maya.chen@northstar.example", "support", "Support", "Support Specialist", "+91 98000 10005"],
+      [NORA, "Nora Khan", "nora.khan@northstar.example", "viewer", "Commercial", "Read-only Analyst", "+91 98000 10006"],
+      [SAM, "Sam Patel", "sam.patel@northstar.example", "viewer", "Assurance", "Auditor Viewer", "+91 98000 10007"],
     ];
     for (const [id, name, email, role, team, title, phone] of people) {
       await run(

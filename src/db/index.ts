@@ -118,6 +118,17 @@ async function ensureColumns() {
       String(row.id),
     ]);
   }
+  const roleMap: [string, string][] = [
+    ["owner", "super_admin"],
+    ["bdm", "sales_executive"],
+    ["recruiter", "manager"],
+    ["delivery", "support"],
+    ["finance", "viewer"],
+    ["auditor", "viewer"],
+  ];
+  for (const [from, to] of roleMap) {
+    await query("update users set role = ? where role = ?", [to, from]);
+  }
 }
 
 async function init() {

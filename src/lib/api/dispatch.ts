@@ -59,6 +59,7 @@ import {
   upcomingRenewals,
   usersInTenant,
 } from "@/lib/queries";
+import { canManageTenant } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/types";
 import { loginApi, logoutApi, mfaApi, workspaceApi } from "./auth";
 import { actor, guard, invoke, isUser, json } from "./http";
@@ -229,25 +230,25 @@ export async function dispatch(method: string, path: string[], request: Request)
     return denied ?? json({ data: await listAudit(user) });
   }
   if (head === "users") {
-    if (user.role !== "owner" && user.role !== "admin") return json({ error: "You do not have access to that area." }, 403);
+    if (!canManageTenant(user.role)) return json({ error: "You do not have access to that area." }, 403);
     if (method === "GET" && !id) return json({ data: await usersInTenant(user.tenantId) });
     if (method === "POST" && id && action === "revoke") return invoke("form", revokeInvite, fields(await readBody(request), { id }));
     if (method === "POST" && !id) return invoke("state", inviteUser, await readBody(request));
     return json({ error: "Method not allowed." }, 405);
   }
   if (head === "workflows") {
-    if (user.role !== "owner" && user.role !== "admin") return json({ error: "You do not have access to that area." }, 403);
+    if (!canManageTenant(user.role)) return json({ error: "You do not have access to that area." }, 403);
     if (method === "GET") return json({ data: { rules: await listRules(user.tenantId), runs: await listRuns(user.tenantId) } });
     if (method === "POST") return invoke("state", saveRule, await readBody(request));
     if (method === "PATCH" && id) return invoke("form", setRuleActive, fields(await readBody(request), { id }));
     return json({ error: "Method not allowed." }, 405);
   }
   if (head === "workspace" && method === "POST") {
-    if (user.role !== "owner" && user.role !== "admin") return json({ error: "You do not have access to that area." }, 403);
+    if (!canManageTenant(user.role)) return json({ error: "You do not have access to that area." }, 403);
     return invoke("state", updateWorkspace, await readBody(request));
   }
   if (head === "picklists" && method === "POST") {
-    if (user.role !== "owner" && user.role !== "admin") return json({ error: "You do not have access to that area." }, 403);
+    if (!canManageTenant(user.role)) return json({ error: "You do not have access to that area." }, 403);
     return invoke("state", updatePicklist, await readBody(request));
   }
   if (head === "assistant" && method === "POST") {

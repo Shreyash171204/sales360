@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { all, one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccess, canSeeCandidateRates } from "@/lib/permissions";
+import { canAccess, canSeeCandidateRates, limitsOwnSales } from "@/lib/permissions";
 import { money } from "@/lib/format";
 import { audit, nid, nowIso } from "@/lib/records";
 import type { AssistantReply } from "@/lib/types";
@@ -51,8 +51,8 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
     if (!canAccess(user.role, "opportunities")) {
       return { kind: "answer", text: "I can't summarize pipeline data for your role.", sources: [] };
     }
-    const owner = user.role === "bdm" ? "and owner_id = ?" : "";
-    const params = user.role === "bdm" ? [user.tenantId, user.id] : [user.tenantId];
+    const owner = limitsOwnSales(user) ? "and owner_id = ?" : "";
+    const params = limitsOwnSales(user) ? [user.tenantId, user.id] : [user.tenantId];
     const row = await one<{ total: number; count: number }>(
       `select coalesce(sum(amount * probability / 100.0), 0) as total, count(*) as count
        from opportunities where tenant_id = ? ${owner} and status = 'open'`,
@@ -133,8 +133,8 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   }
 
   if (/who should i call|hot lead|priorit/.test(lower) && canAccess(user.role, "leads")) {
-    const owner = user.role === "bdm" ? "and owner_id = ?" : "";
-    const params = user.role === "bdm" ? [user.tenantId, user.id] : [user.tenantId];
+    const owner = limitsOwnSales(user) ? "and owner_id = ?" : "";
+    const params = limitsOwnSales(user) ? [user.tenantId, user.id] : [user.tenantId];
     const leads = await all<{ id: string; name: string | null; company: string | null; score: number; scoreReasons: string | null }>(
       `select id, name, company, score, score_reasons from leads
        where tenant_id = ? ${owner} and status in ('New','Working','Qualified')

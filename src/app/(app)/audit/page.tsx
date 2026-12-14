@@ -2,13 +2,14 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen } from "@/lib/format";
+import { canAccess, canManageTenant } from "@/lib/permissions";
 import { listAudit } from "@/lib/queries";
 
 export const instant = false;
 
 export default async function AuditPage() {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin" && user.role !== "auditor") {
+  if (!canAccess(user.role, "audit") && !canManageTenant(user.role)) {
     redirect("/dashboard?notice=You do not have access to that area");
   }
   const rows = await listAudit(user);

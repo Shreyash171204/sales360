@@ -7,7 +7,7 @@ import { saveScoreFeedback } from "@/lib/actions/assistant";
 import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { band, formatWhen } from "@/lib/format";
-import { canAccess, canWrite } from "@/lib/permissions";
+import { canAccess, canWrite, limitsOwnSales } from "@/lib/permissions";
 import { accountsFor, getLead, settingList, timeline, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -31,7 +31,7 @@ export default async function LeadDetail({
   const converting = q(sp.convert) === "1" && canEdit && lead.status !== "Converted";
   const reasons = JSON.parse(String(lead.scoreReasons || "[]")) as string[];
   const history = await timeline(user, "lead", id);
-  const people = user.role === "bdm" ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
+  const people = limitsOwnSales(user) ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
   const sources = await settingList(user.tenantId, "lead_sources", []);
   const accounts = await accountsFor(user);
   return (

@@ -6,7 +6,7 @@ import { normalizeLeadStatus } from "@/lib/access-policy";
 import { saveLead } from "@/lib/actions/crm";
 import { getCurrentUser } from "@/lib/auth";
 import { formatDate, initials } from "@/lib/format";
-import { canAccess, canWrite } from "@/lib/permissions";
+import { canAccess, canWrite, limitsOwnSales } from "@/lib/permissions";
 import { leadStatusCounts, listLeads, settingList, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -27,7 +27,7 @@ export default async function LeadsPage({
     settingList(user.tenantId, "lead_sources", []),
     leadStatusCounts(user),
   ]);
-  const people = user.role === "bdm" ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
+  const people = limitsOwnSales(user) ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
   const countOf = (name: string) => Number(counts.find((row) => row.status === name)?.count ?? 0);
   const total = counts.reduce((sum, row) => sum + Number(row.count), 0);
   const chips = [

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LEAD_STATUSES, demoLoginBlocked, leadOwnerFor, normalizeLeadStatus, tenantLookupSql } from "./access-policy.ts";
-import { canAccess, canWrite } from "./permissions.ts";
+import { canAccess, canGrantRole, canManageTenant, canWrite, roleLabel } from "./permissions.ts";
 
 test("lead status allows the statuses used by the screen and rejects anything else", () => {
   assert.deepEqual(normalizeLeadStatus(undefined), { ok: true });
@@ -11,12 +11,12 @@ test("lead status allows the statuses used by the screen and rejects anything el
   assert.deepEqual(normalizeLeadStatus("New' or 1=1"), { ok: false });
 });
 
-test("a BDM cannot assign a lead to someone else", () => {
-  assert.equal(leadOwnerFor("bdm", "usr_other", "usr_bdm"), "usr_bdm");
+test("a sales executive cannot assign a lead to someone else", () => {
+  assert.equal(leadOwnerFor("sales_executive", "usr_other", "usr_sales"), "usr_sales");
   assert.equal(leadOwnerFor("manager", "usr_other", "usr_manager"), "usr_other");
-  assert.equal(leadOwnerFor("owner", "", "usr_owner"), "usr_owner");
+  assert.equal(leadOwnerFor("super_admin", "", "usr_owner"), "usr_owner");
   assert.equal(leadOwnerFor("admin", "usr_other", "usr_admin"), "usr_other");
-  assert.equal(leadOwnerFor("auditor", "usr_other", "usr_auditor"), "usr_other");
+  assert.equal(leadOwnerFor("viewer", "usr_other", "usr_viewer"), "usr_other");
 });
 
 test("cross-tenant checks use a fixed query for each table", () => {
@@ -27,21 +27,24 @@ test("cross-tenant checks use a fixed query for each table", () => {
   assert.equal(tenantLookupSql("users"), undefined);
 });
 
-test("lead access stays limited to owner, admin, manager, bdm, and auditor", () => {
-  for (const role of ["owner", "admin", "manager", "bdm", "auditor"] as const) {
-    assert.equal(canAccess(role, "leads"), true);
-  }
-  for (const role of ["recruiter", "delivery", "finance"] as const) {
-    assert.equal(canAccess(role, "leads"), false);
-    assert.equal(canWrite(role, "leads"), false);
-  }
-  assert.equal(canWrite("bdm", "leads"), true);
-  assert.equal(canWrite("auditor", "leads"), false);
+test("six roles enforce the intended lead and admin access", () => {
+  assert.equal(canAccess("super_admin", "admin"), true);
+  assert.equal(canAccess("admin", "admin"), true);
+  assert.equal(canAccess("manager", "leads"), true);
+  assert.equal(canAccess("sales_executive", "leads"), true);
+  assert.equal(canAccess("support", "cases"), true);
+  assert.equal(canAccess("support", "leads"), false);
+  assert.equal(canAccess("viewer", "leads"), true);
+  assert.equal(canWrite("viewer", "leads"), false);
+  assert.equal(canWrite("sales_executive", "leads"), true);
+  assert.equal(canWrite("support", "cases"), true);
   assert.equal(canWrite("manager", "leads"), true);
-  assert.equal(canWrite("bdm", "renewals"), true);
-  assert.equal(canWrite("delivery", "renewals"), true);
-  assert.equal(canWrite("finance", "renewals"), true);
-  assert.equal(canWrite("auditor", "renewals"), false);
+  assert.equal(canManageTenant("super_admin"), true);
+  assert.equal(canManageTenant("admin"), true);
+  assert.equal(canManageTenant("manager"), false);
+  assert.equal(canGrantRole("admin", "super_admin"), false);
+  assert.equal(canGrantRole("super_admin", "admin"), true);
+  assert.equal(roleLabel("sales_executive"), "Sales Executive");
 });
 
 test("seeded Northstar demo accounts cannot sign in when NODE_ENV is production", () => {
