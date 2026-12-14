@@ -1,8 +1,36 @@
 import type { Role, SessionUser } from "./types";
 
+const CRM_READ = [
+  "dashboard",
+  "tasks",
+  "leads",
+  "accounts",
+  "contacts",
+  "opportunities",
+  "pipeline",
+  "activities",
+  "campaigns",
+  "requirements",
+  "candidates",
+  "submissions",
+  "placements",
+  "proposals",
+  "contracts",
+  "cases",
+  "renewals",
+  "reports",
+  "assistant",
+  "search",
+  "notifications",
+] as const;
+
 const GRANTS: Record<Role, "*" | string[]> = {
-  owner: "*",
-  admin: "*",
+  super_admin: "*",
+  admin: [
+    ...CRM_READ,
+    "admin",
+    "audit",
+  ],
   manager: [
     "dashboard",
     "tasks",
@@ -13,20 +41,16 @@ const GRANTS: Record<Role, "*" | string[]> = {
     "pipeline",
     "activities",
     "campaigns",
-    "requirements",
-    "candidates",
-    "submissions",
-    "placements",
     "proposals",
     "contracts",
-    "cases",
     "renewals",
+    "cases",
     "reports",
     "assistant",
     "search",
     "notifications",
   ],
-  bdm: [
+  sales_executive: [
     "dashboard",
     "tasks",
     "leads",
@@ -36,76 +60,23 @@ const GRANTS: Record<Role, "*" | string[]> = {
     "pipeline",
     "activities",
     "campaigns",
-    "proposals",
-    "cases",
-    "renewals",
-    "reports",
     "assistant",
     "search",
     "notifications",
   ],
-  recruiter: [
+  support: [
     "dashboard",
     "tasks",
     "accounts",
     "contacts",
-    "requirements",
-    "candidates",
-    "submissions",
-    "placements",
     "activities",
-    "assistant",
-    "search",
-    "notifications",
-  ],
-  delivery: [
-    "dashboard",
-    "tasks",
-    "accounts",
-    "contacts",
-    "placements",
     "cases",
     "renewals",
-    "activities",
     "assistant",
     "search",
     "notifications",
   ],
-  finance: [
-    "dashboard",
-    "accounts",
-    "contacts",
-    "proposals",
-    "contracts",
-    "reports",
-    "renewals",
-    "search",
-    "notifications",
-  ],
-  auditor: [
-    "dashboard",
-    "tasks",
-    "leads",
-    "accounts",
-    "contacts",
-    "opportunities",
-    "pipeline",
-    "activities",
-    "campaigns",
-    "requirements",
-    "candidates",
-    "submissions",
-    "placements",
-    "proposals",
-    "contracts",
-    "cases",
-    "renewals",
-    "reports",
-    "audit",
-    "assistant",
-    "search",
-    "notifications",
-  ],
+  viewer: [...CRM_READ],
 };
 
 export function canAccess(role: Role, module: string) {
@@ -114,26 +85,16 @@ export function canAccess(role: Role, module: string) {
   return grant.includes(module);
 }
 
+export function canManageTenant(role: Role) {
+  return role === "super_admin" || role === "admin";
+}
+
 export function canWrite(role: Role, module: string) {
   if (!canAccess(role, module)) return false;
-  if (role === "auditor") return false;
-  if (role === "finance") return module === "proposals" || module === "contracts" || module === "renewals";
-  if (role === "recruiter") {
-    return [
-      "requirements",
-      "candidates",
-      "submissions",
-      "placements",
-      "activities",
-      "tasks",
-      "accounts",
-      "contacts",
-    ].includes(module);
-  }
-  if (role === "delivery") {
-    return ["placements", "cases", "activities", "tasks", "accounts", "renewals"].includes(module);
-  }
-  if (role === "bdm") {
+  if (role === "viewer") return false;
+  if (role === "super_admin") return true;
+  if (role === "admin") return true;
+  if (role === "manager") {
     return [
       "leads",
       "accounts",
@@ -142,49 +103,54 @@ export function canWrite(role: Role, module: string) {
       "pipeline",
       "activities",
       "tasks",
-      "proposals",
-      "cases",
       "campaigns",
+      "proposals",
+      "contracts",
       "renewals",
+      "cases",
     ].includes(module);
   }
-  if (role === "manager") return true;
-  return role === "owner" || role === "admin";
+  if (role === "sales_executive") {
+    return ["leads", "accounts", "contacts", "opportunities", "pipeline", "activities", "tasks", "campaigns"].includes(module);
+  }
+  if (role === "support") {
+    return ["cases", "accounts", "contacts", "activities", "tasks", "renewals"].includes(module);
+  }
+  return false;
 }
 
 export function canApprove(role: Role) {
-  return role === "owner" || role === "admin" || role === "manager" || role === "finance";
+  return role === "super_admin" || role === "admin" || role === "manager";
 }
 
 export function canSeeCandidateRates(role: Role) {
-  return role === "owner" || role === "admin" || role === "manager" || role === "recruiter" || role === "finance";
+  return role === "super_admin" || role === "admin" || role === "manager";
 }
 
 export function canSeeMargin(role: Role) {
-  return role === "owner" || role === "admin" || role === "manager" || role === "finance";
+  return role === "super_admin" || role === "admin" || role === "manager";
 }
 
 export function canExport(role: Role) {
-  return role !== "auditor" && role !== "delivery";
+  return role !== "viewer" && role !== "support";
 }
 
 export function limitsOwnSales(user: SessionUser) {
-  return user.role === "bdm";
+  return user.role === "sales_executive";
 }
 
 const RANK: Record<Role, number> = {
-  auditor: 1,
-  finance: 2,
-  delivery: 2,
-  recruiter: 2,
-  bdm: 2,
+  viewer: 1,
+  support: 2,
+  sales_executive: 2,
   manager: 3,
   admin: 4,
-  owner: 5,
+  super_admin: 5,
 };
 
 export function canGrantRole(actor: Role, target: Role) {
-  return RANK[actor] >= RANK[target] && (actor === "owner" || target !== "owner");
+  if (target === "super_admin" && actor !== "super_admin") return false;
+  return RANK[actor] >= RANK[target];
 }
 
 export type NavItem = { group: string; href: string; label: string; module: string };
@@ -214,22 +180,39 @@ export const NAV: NavItem[] = [
 
 export function navFor(role: Role) {
   return NAV.filter((item) => {
-    if (item.module === "admin") return role === "owner" || role === "admin";
-    if (item.module === "audit") return canAccess(role, "audit") || role === "owner" || role === "admin";
+    if (item.module === "admin") return canManageTenant(role);
+    if (item.module === "audit") return canAccess(role, "audit") || canManageTenant(role);
     return canAccess(role, item.module);
   });
 }
 
 export function roleLabel(role: Role) {
   const labels: Record<Role, string> = {
-    owner: "Tenant Owner",
-    admin: "Tenant Admin",
-    manager: "Sales Manager",
-    bdm: "Sales / BDM",
-    recruiter: "Recruiter",
-    delivery: "Delivery",
-    finance: "Finance",
-    auditor: "Auditor",
+    super_admin: "Super Admin",
+    admin: "Admin",
+    manager: "Manager",
+    sales_executive: "Sales Executive",
+    support: "Support",
+    viewer: "Viewer",
   };
   return labels[role];
+}
+
+/** Maps legacy role names stored before the six-role model. */
+export function normalizeStoredRole(role: string): Role | null {
+  const legacy: Record<string, Role> = {
+    owner: "super_admin",
+    bdm: "sales_executive",
+    recruiter: "manager",
+    delivery: "support",
+    finance: "viewer",
+    auditor: "viewer",
+    super_admin: "super_admin",
+    admin: "admin",
+    manager: "manager",
+    sales_executive: "sales_executive",
+    support: "support",
+    viewer: "viewer",
+  };
+  return legacy[role] ?? null;
 }

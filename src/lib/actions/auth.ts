@@ -18,7 +18,7 @@ import {
 } from "@/lib/auth";
 import { demoLoginBlocked } from "@/lib/access-policy";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { canGrantRole } from "@/lib/permissions";
+import { canGrantRole, canManageTenant } from "@/lib/permissions";
 import { activeUsersByEmail, tenantBySlug } from "@/lib/queries";
 import { audit, hoursFromNow, nid, nowIso } from "@/lib/records";
 import type { ActionState, Role } from "@/lib/types";
@@ -233,7 +233,7 @@ export async function onboard(_prev: ActionState, formData: FormData): Promise<A
     );
     await run(
       `insert into users (id, tenant_id, name, email, password_hash, role, team, title, status, mfa_enabled, created_at)
-       values (?, ?, ?, ?, ?, 'owner', 'Leadership', 'Owner', 'active', 0, ?)`,
+       values (?, ?, ?, ?, ?, 'super_admin', 'Leadership', 'Super Admin', 'active', 0, ?)`,
       userId,
       tenantId,
       adminName,
@@ -309,7 +309,7 @@ export async function acceptInvite(_prev: ActionState, formData: FormData): Prom
 
 export async function inviteUser(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const actor = await getCurrentUser();
-  if (actor.role !== "owner" && actor.role !== "admin") return { error: "You do not have access to invite people." };
+  if (!canManageTenant(actor.role)) return { error: "You do not have access to invite people." };
   const name = text(formData.get("name"));
   const email = text(formData.get("email")).toLowerCase();
   const role = text(formData.get("role")) as Role;
@@ -350,7 +350,7 @@ export async function inviteUser(_prev: ActionState, formData: FormData): Promis
 
 export async function revokeInvite(formData: FormData) {
   const actor = await getCurrentUser();
-  if (actor.role !== "owner" && actor.role !== "admin") redirect("/dashboard");
+  if (!canManageTenant(actor.role)) redirect("/dashboard");
   const id = text(formData.get("id"));
   await run(
     `update users set status = 'disabled', invite_token = null, invite_expires = null where id = ? and tenant_id = ? and status = 'invited'`,

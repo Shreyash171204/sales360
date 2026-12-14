@@ -32,7 +32,7 @@ export function normalizeLeadStatus(status?: string): { ok: true; status?: strin
 }
 
 export function leadOwnerFor(role: Role, requested: string, actorId: string) {
-  if (role === "bdm") return actorId;
+  if (role === "sales_executive") return actorId;
   return requested || actorId;
 }
 

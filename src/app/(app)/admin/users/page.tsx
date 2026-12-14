@@ -5,7 +5,7 @@ import { inviteUser, revokeInvite } from "@/lib/actions/auth";
 import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES, type Role } from "@/lib/types";
-import { roleLabel } from "@/lib/permissions";
+import { canGrantRole, canManageTenant, roleLabel } from "@/lib/permissions";
 import { usersInTenant } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -13,7 +13,7 @@ export const instant = false;
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
+  if (!canManageTenant(user.role)) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
   const people = await usersInTenant(user.tenantId);
   const invite = q(sp.invite);
@@ -28,7 +28,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         fields={[
           { name: "name", label: "Name", required: true },
           { name: "email", label: "Email", type: "email", required: true },
-          { name: "role", label: "Role", type: "select", options: ROLES.filter((role) => user.role === "owner" || role !== "owner").map((role) => ({ value: role, label: roleLabel(role) })) },
+          { name: "role", label: "Role", type: "select", options: ROLES.filter((role) => canGrantRole(user.role, role)).map((role) => ({ value: role, label: roleLabel(role) })) },
           { name: "team", label: "Team" },
         ]}
       />

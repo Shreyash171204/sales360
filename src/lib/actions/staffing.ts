@@ -5,7 +5,7 @@ import path from "path";
 import { redirect } from "next/navigation";
 import { one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWrite } from "@/lib/permissions";
+import { canApprove, canWrite } from "@/lib/permissions";
 import { audit, changed, nid, nowIso } from "@/lib/records";
 import type { ActionState } from "@/lib/types";
 import { fieldError, isEmail, isPhone, numberValue, text } from "@/lib/validate";
@@ -430,7 +430,7 @@ export async function savePlacement(_prev: ActionState, formData: FormData): Pro
   }
   if (!start) fieldError(fields, "startDate", "Start date is required.");
   if (end && end < start) fieldError(fields, "endDate", "End date cannot be before the start date.");
-  if (user.role !== "owner" && user.role !== "admin" && user.role !== "manager" && text(formData.get("override")) === "yes") {
+  if (!canApprove(user.role) && text(formData.get("override")) === "yes") {
     fieldError(fields, "override", "Only a manager or administrator can override selection.");
   }
   if (Object.keys(fields).length) return { fieldErrors: fields };

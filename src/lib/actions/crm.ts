@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWrite } from "@/lib/permissions";
+import { canWrite, limitsOwnSales } from "@/lib/permissions";
 import { leadOwnerFor } from "@/lib/access-policy";
 import { findDuplicateLead, getLead, settingList } from "@/lib/queries";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
@@ -564,7 +564,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
       user.tenantId,
     );
     if (!previous) return { error: "That opportunity is not available." };
-    if (user.role === "bdm" && previous.ownerId !== user.id) return { error: "That opportunity is not available." };
+    if (limitsOwnSales(user) && previous.ownerId !== user.id) return { error: "That opportunity is not available." };
     const ok = changed(
       await run(
         `update opportunities set name = ?, account_id = ?, contact_id = ?, owner_id = ?, source = ?, stage_id = ?, amount = ?, currency = ?, probability = ?, close_date = ?, service_line = ?, customer_type= ?, competitors = ?, status = ?, lost_reason = ?, closed_at = ?, updated_at = ?, version = version + 1
@@ -686,7 +686,7 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
     id,
     user.tenantId,
   );
-  if (!opp || (user.role === "bdm" && opp.ownerId !== user.id)) return { error: "That opportunity is not available." };
+  if (!opp || (limitsOwnSales(user) && opp.ownerId !== user.id)) return { error: "That opportunity is not available." };
   if (opp.version !== version) return { error: CONFLICT };
   if (opp.stageId === stageId) return { error: "The opportunity is already in that stage." };
   const from = await one<{ name: string }>(`select name from stages where id = ?`, opp.stageId);

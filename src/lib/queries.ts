@@ -5,12 +5,12 @@ import { audit } from "./records";
 import type { SessionUser } from "./types";
 
 function ownSales(user: SessionUser, column: string) {
-  if (user.role === "bdm") return { sql: `${column} = ?`, params: [user.id] };
+  if (user.role === "sales_executive") return { sql: `${column} = ?`, params: [user.id] };
   return { sql: "1 = 1", params: [] as string[] };
 }
 
 function ownActivity(user: SessionUser, column = "owner_id") {
-  if (user.role === "owner" || user.role === "admin" || user.role === "manager" || user.role === "auditor") {
+  if (user.role === "super_admin" || user.role === "admin" || user.role === "manager" || user.role === "viewer" || user.role === "support") {
     return { sql: "1 = 1", params: [] as string[] };
   }
   return { sql: `${column} = ?`, params: [user.id] };
@@ -309,7 +309,7 @@ export async function dashboard(user: SessionUser, period: { id?: string; from?:
     hotLeads,
     closing,
     renewals,
-    showRevenue: user.role !== "recruiter" && user.role !== "auditor",
+    showRevenue: user.role !== "viewer" && user.role !== "support",
   };
 }
 
@@ -831,7 +831,7 @@ export async function campaignDetail(user: SessionUser, id: string) {
 }
 
 export async function listNotifications(user: SessionUser) {
-  if (user.role === "owner" || user.role === "admin") {
+  if (user.role === "super_admin" || user.role === "admin") {
     return await all(
       `select n.id, n.tenant_id, n.user_id, n.title, n.body, n.href, n.read_at, n.created_at, u.name as user_name
        from notifications n left join users u on u.id = n.user_id
