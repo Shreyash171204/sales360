@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Notice, PageHeader } from "@/components/ui";
+import { Notice, PageHeader, Pill } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { formatDate, money } from "@/lib/format";
 import { canAccess, canWrite } from "@/lib/permissions";
@@ -34,63 +34,97 @@ export default async function RenewalsPage({
       <Notice text={notice} />
       <p className="muted">
         Health on the account is advisory. Each date below links back to the
-        contract record's account.
+        contract record&apos;s account.
       </p>
 
-      {rows.map((row) => {
-        const item = row as {
-          id: string;
-          name: string;
-          accountId: string;
-          accountName: string;
-          endDate: string;
-          value: number;
-          currency: string;
-          renewalLeadDays: number;
-          renewalStatus: string;
-        };
-
-        const due = item.endDate <= soon;
-
-        return (
-          <article key={item.id} className="card">
-            <h2>{item.name}</h2>
-
-            <p>
-              <Link href={`/accounts/${item.accountId}`}>
-                {item.accountName}
-              </Link>{" "}
-              · ends {formatDate(item.endDate, user.timezone)} ·{" "}
-              {money(item.value, item.currency)}
-            </p>
-
-            <p>
-              {due
-                ? `Inside the ${item.renewalLeadDays}-day reminder window.`
-                : `Reminder is set for ${item.renewalLeadDays} days before the end.`}
-            </p>
-
-            {canUpdate ? (
-              <ConfirmForm action={updateRenewalStatus} className="stack" title="Update this renewal?" message="This saves the renewal status on the contract." confirmLabel="Update status">
-                <input type="hidden" name="contractId" value={item.id} />
-                <label className="field">
-                  <span>Renewal status</span>
-                  <select name="renewalStatus" defaultValue={item.renewalStatus || "Not Started"} required>
-                    <option value="Not Started">Not Started</option>
-                    <option value="In Discussion">In Discussion</option>
-                    <option value="Renewed">Renewed</option>
-                    <option value="Not Renewing">Not Renewing</option>
-                  </select>
-                </label>
-                <p className="muted">Current status: {item.renewalStatus || "Not Started"}</p>
-                <button type="submit">Update status</button>
-              </ConfirmForm>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Contract</th>
+              <th>Account</th>
+              <th>End Date &amp; Value</th>
+              <th>Reminder</th>
+              <th>Renewal Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="muted">No upcoming renewals.</td>
+              </tr>
             ) : (
-              <p>Renewal status: {item.renewalStatus || "Not Started"}</p>
+              rows.map((row) => {
+                const item = row as {
+                  id: string;
+                  name: string;
+                  accountId: string;
+                  accountName: string;
+                  endDate: string;
+                  value: number;
+                  currency: string;
+                  renewalLeadDays: number;
+                  renewalStatus: string;
+                };
+                const due = item.endDate <= soon;
+                const status = item.renewalStatus || "Not Started";
+
+                return (
+                  <tr key={item.id}>
+                    <td><strong>{item.name}</strong></td>
+                    <td>
+                      <Link href={`/accounts/${item.accountId}`}>
+                        {item.accountName}
+                      </Link>
+                    </td>
+                    <td>
+                      <div>{formatDate(item.endDate, user.timezone)}</div>
+                      <div className="muted">{money(item.value, item.currency)}</div>
+                    </td>
+                    <td className="muted">
+                      {due
+                        ? `Inside ${item.renewalLeadDays}-day reminder window`
+                        : `${item.renewalLeadDays} days before end`}
+                    </td>
+                    <td style={{ minWidth: 260 }}>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <div>
+                          <Pill value={status} />
+                        </div>
+                        {canUpdate ? (
+                          <ConfirmForm
+                            action={updateRenewalStatus}
+                            title="Update this renewal?"
+                            message="This saves the renewal status on the contract."
+                            confirmLabel="Update status"
+                          >
+                            <input type="hidden" name="contractId" value={item.id} />
+                            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                              <select
+                                name="renewalStatus"
+                                defaultValue={status}
+                                required
+                                aria-label={`Renewal status for ${item.name}`}
+                                style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid var(--line)", background: "white" }}
+                              >
+                                <option value="Not Started">Not Started</option>
+                                <option value="In Discussion">In Discussion</option>
+                                <option value="Renewed">Renewed</option>
+                                <option value="Not Renewing">Not Renewing</option>
+                              </select>
+                              <button type="submit" className="btn-primary">Update</button>
+                            </div>
+                          </ConfirmForm>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
-          </article>
-        );
-      })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

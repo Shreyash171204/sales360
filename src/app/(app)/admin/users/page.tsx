@@ -44,7 +44,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         fields={[
           { name: "name", label: "Name", required: true },
           { name: "email", label: "Email", type: "email", required: true },
-          { name: "role", label: "Role", type: "select", options: ROLES.filter((role) => canGrantRole(user.role, role)).map((role) => ({ value: role, label: roleLabel(role) })) },
+          { name: "role", label: "Role", type: "select", required: true, options: ROLES.filter((role) => canGrantRole(user.role, role)).map((role) => ({ value: role, label: roleLabel(role) })) },
           { name: "team", label: "Team" },
         ]}
       />

@@ -54,7 +54,7 @@ export default async function LeadsPage({
             <option value="score">Score</option>
             <option value="name">Name</option>
           </select>
-          <button className="btn-ghost">Filter</button>
+          <button className="btn-primary">Filter</button>
         </form>
       </div>
       <nav className="chips">
@@ -116,7 +116,7 @@ export default async function LeadsPage({
                     <td><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><span className="avatar sm">{owner === "—" ? "?" : initials(owner)}</span>{owner}</span></td>
                     <td>{formatDate(String(lead.createdAt ?? ""), user.timezone)}</td>
                     <td>
-                      {canWrite(user.role, "leads") ? <Link href={`/leads/${lead.id}?edit=1`}>Edit</Link> : "—"}
+                      {canWrite(user.role, "leads") ? <Link className="btn-ghost" href={`/leads/${lead.id}?edit=1`}>Edit</Link> : "—"}
                     </td>
                   </tr>
                 );

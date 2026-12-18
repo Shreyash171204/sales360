@@ -746,7 +746,7 @@ export async function saveActivity(_prev: ActionState, formData: FormData): Prom
   const subject = text(formData.get("subject"));
   const type = text(formData.get("type")) || "call";
 
-const allowedTypes = ["call", "email", "meeting"];
+const allowedTypes = ["task", "call", "email", "meeting"];
 
 const fields: Record<string, string> = {};
 

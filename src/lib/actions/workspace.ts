@@ -73,7 +73,11 @@ export async function saveRule(_prev: ActionState, formData: FormData): Promise<
   const name = text(formData.get("name"));
   const toStage = text(formData.get("toStage"));
   const subject = text(formData.get("subject"));
-  if (!name || !toStage || !subject) return { error: "Name, stage, and task subject are required." };
+  const fieldErrors: Record<string, string> = {};
+  if (!name) fieldErrors.name = "Name is required.";
+  if (!toStage) fieldErrors.toStage = "Select a stage.";
+  if (!subject) fieldErrors.subject = "Task to create is required.";
+  if (Object.keys(fieldErrors).length) return { fieldErrors };
   await run(
     `insert into workflow_rules (id, tenant_id, name, trigger, condition_json, action_type, action_json, active, created_at)
      values (?, ?, ?, 'opportunity.stage', ?, 'create_task', ?, 0, ?)`,

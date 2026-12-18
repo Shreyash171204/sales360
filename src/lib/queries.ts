@@ -604,6 +604,17 @@ export async function listActivities(user: SessionUser, opts: { view?: string; q
   );
 }
 
+export async function getActivity(user: SessionUser, id: string) {
+  const scope = ownActivity(user, "a.owner_id");
+  return await one<Record<string, unknown>>(
+    `select a.*, u.name as owner_name from activities a left join users u on u.id = a.owner_id
+     where a.id = ? and a.tenant_id = ? and ${scope.sql}`,
+    id,
+    user.tenantId,
+    ...scope.params,
+  );
+}
+
 export async function timeline(user: SessionUser, relatedType: string, relatedId: string) {
   const events = await all<{ id: string; kind: string; title: string; at: string; actor: string | null }>(
     `select id, action as kind, summary as title, created_at as at, actor_id as actor

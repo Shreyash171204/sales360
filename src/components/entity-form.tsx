@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/lib/types";
+import { isEmail } from "@/lib/validate";
 import { City, Country, State } from "country-state-city";
 import { ConfirmDialog } from "./confirm-form";
 
@@ -66,15 +67,27 @@ export function EntityForm({
       className="card stack"
       noValidate
       onSubmit={(event) => {
-        const missing = fields.filter((field) => {
-          if (!field.required) return false;
-          if (field.type === "checkbox") return (values[field.name] ?? "") !== "yes";
-          return !(values[field.name] ?? "").trim();
-        });
-        if (missing.length) {
+        const nextErrors: Record<string, string> = {};
+        for (const field of fields) {
+          const val = (values[field.name] ?? "").trim();
+          if (field.required) {
+            if (field.type === "checkbox" && val !== "yes") {
+              nextErrors[field.name] = `${field.label} is required.`;
+              continue;
+            }
+            if (field.type !== "checkbox" && !val) {
+              nextErrors[field.name] = `${field.label} is required.`;
+              continue;
+            }
+          }
+          if (field.type === "email" && val && !isEmail(val)) {
+            nextErrors[field.name] = "Enter a valid email address with a complete domain (for example, name@company.com).";
+          }
+        }
+        if (Object.keys(nextErrors).length) {
           event.preventDefault();
           setConfirming(false);
-          setLocalErrors(Object.fromEntries(missing.map((field) => [field.name, `${field.label} is required.`])));
+          setLocalErrors(nextErrors);
           return;
         }
         if (!confirm || state?.warning) return;
@@ -119,7 +132,7 @@ export function EntityForm({
           <label key={field.name} className={`field ${field.wide ? "wide" : ""}`}>
             <span>
               {field.label}
-              {field.required ? " *" : ""}
+              {field.required ? <span className="req" aria-hidden="true"> *</span> : null}
             </span>
             {field.name === "country" ? (
               <select name="country" value={values.country ?? ""} onChange={() => undefined}>

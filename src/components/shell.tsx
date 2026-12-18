@@ -152,7 +152,7 @@ export function Shell({
     <div className="shell">
       <aside className={`sidebar ${open ? "open" : ""}`}>
         <Link href="/dashboard" className="brand" prefetch={false}>
-          <div className="mark">A</div>
+          <div className="mark"><img src="/logo.png" alt="AI Sales360" /></div>
           <div>
             <strong>AI Sales360</strong>
             <span>CRM</span>

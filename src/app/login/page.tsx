@@ -15,7 +15,7 @@ export default async function LoginPage({
       <div className="login-shell">
         <section className="login-story">
           <div className="brand">
-            <div className="mark">A</div>
+            <div className="mark"><img src="/logo.png" alt="AI Sales360" /></div>
             <strong>AI Sales360</strong>
           </div>
           <div>
