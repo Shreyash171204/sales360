@@ -1,11 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { RANGE_COOKIE, RANGE_PRESETS, resolveRange } from "@/lib/date-range";
 
 export function DateRangeFilter({ value, timeZone }: { value?: string; timeZone: string }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const moduleKey = pathname.split("/")[1] ?? "";
+  const prevModuleRef = useRef(moduleKey);
   const current = resolveRange(value, new Date(), timeZone);
   const saved = value?.startsWith("custom:") ? decodeURIComponent(value).slice("custom:".length).split(":") : [];
   const [open, setOpen] = useState(false);
@@ -17,6 +21,38 @@ export function DateRangeFilter({ value, timeZone }: { value?: string; timeZone:
   useEffect(() => {
     setBusy(false);
   }, [value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    setOpen(false);
+    if (prevModuleRef.current !== moduleKey) {
+      prevModuleRef.current = moduleKey;
+      setFrom("");
+      setTo("");
+      setError("");
+      if (value && value !== "30d") {
+        document.cookie = `${RANGE_COOKIE}=30d; Path=/; Max-Age=31536000; SameSite=Lax`;
+        router.refresh();
+      }
+    }
+  }, [moduleKey, pathname, router, value]);
 
   function apply(next: string) {
     document.cookie = `${RANGE_COOKIE}=${encodeURIComponent(next)}; Path=/; Max-Age=31536000; SameSite=Lax`;
@@ -35,7 +71,7 @@ export function DateRangeFilter({ value, timeZone }: { value?: string; timeZone:
   }
 
   return (
-    <div className="range">
+    <div className="range" ref={containerRef}>
       <button type="button" className="range-chip" aria-expanded={open} aria-busy={busy} aria-haspopup="dialog" onClick={() => setOpen((openNow) => !openNow)}>
         {busy ? "Updating…" : current.label}
       </button>

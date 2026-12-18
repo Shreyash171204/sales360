@@ -35,17 +35,18 @@ const status = text(formData.get("status")) || "Open";
   const target = text(formData.get("targetDate"));
   const fields: Record<string, string> = {};
   if (!title) fieldError(fields, "title", "Title is required.");
-  if (accountId) {
-  const account = await one(
-    `select id from accounts where id = ? and tenant_id = ?`,
-    accountId,
-    user.tenantId
-  );
-
-  if (!account) {
-    fieldError(fields, "accountId", "Choose a valid client account.");
+  if (!accountId) {
+    fieldError(fields, "accountId", "Choose a client account.");
+  } else {
+    const account = await one(
+      `select id from accounts where id = ? and tenant_id = ?`,
+      accountId,
+      user.tenantId,
+    );
+    if (!account) {
+      fieldError(fields, "accountId", "Choose a valid client account.");
+    }
   }
-}
   if (!REQ_STATUS.includes(status)) fieldError(fields, "status", "Choose a valid status.");
   if (positions == null || !Number.isInteger(positions) || positions < 1) fieldError(fields, "positions", "Position count must be a positive whole number.");
   if (rateMin != null && rateMax != null && rateMax < rateMin) fieldError(fields, "rateMax", "Maximum rate cannot be below the minimum.");

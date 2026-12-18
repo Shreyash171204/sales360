@@ -27,7 +27,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
         submitLabel="Save inactive rule"
         fields={[
           { name: "name", label: "Name", required: true },
-          { name: "toStage", label: "When stage becomes", type: "select", options: (await stagesFor(user.tenantId)).map((stage) => ({ value: stage.name, label: stage.name })) },
+          { name: "toStage", label: "When stage becomes", type: "select", required: true, options: (await stagesFor(user.tenantId)).map((stage) => ({ value: stage.name, label: stage.name })) },
           { name: "subject", label: "Task to create", required: true },
         ]}
       />

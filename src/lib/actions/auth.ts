@@ -288,7 +288,7 @@ export async function acceptInvite(_prev: ActionState, formData: FormData): Prom
   const password = text(formData.get("password"));
   const accepted = formData.get("terms") === "yes";
   const fields: Record<string, string> = {};
-  if (!name) fields.name = "Name is required.";
+  if (!name) fields.name = "Username is required.";
   if (password.length < 8) fields.password = "Use at least 8 characters.";
   if (!accepted) fields.terms = "Accept the workspace terms to continue.";
   if (Object.keys(fields).length) return { fieldErrors: fields };
@@ -327,7 +327,7 @@ export async function inviteUser(_prev: ActionState, formData: FormData): Promis
   const team = text(formData.get("team"));
   const fields: Record<string, string> = {};
   if (!name) fields.name = "Name is required.";
-  if (!isEmail(email)) fields.email = "Enter a valid email.";
+  if (!isEmail(email)) fields.email = "Enter a valid email address with a complete domain (for example, name@company.com).";
   if (!ROLES.includes(role)) fields.role = "Choose a role.";
   if (ROLES.includes(role) && !canGrantRole(actor.role, role)) fields.role = "You cannot grant a role above your own.";
   const existing = await one(`select id from users where tenant_id = ? and lower(email) = lower(?)`, actor.tenantId, email);

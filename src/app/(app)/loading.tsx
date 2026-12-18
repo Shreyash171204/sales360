@@ -4,7 +4,10 @@ export default function Loading() {
       <div className="nav-progress" role="progressbar" aria-label="Loading">
         <span className="sr-only">Loading</span>
       </div>
-      <p className="muted">Loading…</p>
+      <div className="loading-bar">
+        <span className="spinner" aria-hidden="true" />
+        Loading…
+      </div>
       <div className="card skeleton" />
       <div className="card skeleton" />
     </div>

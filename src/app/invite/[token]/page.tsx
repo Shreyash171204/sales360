@@ -15,7 +15,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           submitLabel="Activate account"
           hidden={{ token }}
           fields={[
-            { name: "name", label: "Your name", required: true },
+            { name: "name", label: "Username", required: true },
             { name: "password", label: "Password", type: "password", required: true },
             { name: "terms", label: "I accept the workspace terms", type: "checkbox", required: true },
           ]}
