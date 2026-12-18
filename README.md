@@ -24,4 +24,4 @@ Super Admin sign-in: `info@sassinnovations.com` / `Sass@2021`. Other seeded user
 | Nora Khan | Viewer | nora.khan@northstar.example |
 | Sam Patel | Viewer | sam.patel@northstar.example |
 
-Delete `data/sales360.db` and restart to rebuild the demo. There is no external mail, model, or payment provider in this build. Reset codes and invitation links are shown in the app.
+Delete `data/sales360.db` and restart to rebuild the demo. There is no model or payment provider in this build. Invitation and password-reset email is sent when `SMTP_HOST` and `SMTP_FROM` are set. Until then, the invitation link and reset code are shown in the app.

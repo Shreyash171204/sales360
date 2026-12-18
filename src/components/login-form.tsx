@@ -69,11 +69,6 @@ export function LoginForm() {
           <div className="demo">
             {(
               [
-                ["Leah Okonkwo", "Sales Executive", "leah.okonkwo@northstar.example", "Sales360!"],
-                ["Arun Mehta", "Manager", "arun.mehta@northstar.example", "Sales360!"],
-                ["Rohan Iyer", "Admin", "rohan.iyer@northstar.example", "Sales360!"],
-                ["Maya Chen", "Support", "maya.chen@northstar.example", "Sales360!"],
-                ["Nora Khan", "Viewer", "nora.khan@northstar.example", "Sales360!"],
                 ["Priya Shah", "Super Admin", "info@sassinnovations.com", "Sass@2021"],
               ] as const
             ).map(([name, role, address, secret]) => (

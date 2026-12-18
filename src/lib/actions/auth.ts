@@ -18,7 +18,8 @@ import {
 } from "@/lib/auth";
 import { demoLoginBlocked } from "@/lib/access-policy";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { canGrantRole, canManageTenant } from "@/lib/permissions";
+import { appOrigin, sendMail } from "@/lib/mail";
+import { canGrantRole, canManageTenant, roleLabel } from "@/lib/permissions";
 import { activeUsersByEmail, tenantBySlug } from "@/lib/queries";
 import { audit, hoursFromNow, nid, nowIso } from "@/lib/records";
 import type { ActionState, Role } from "@/lib/types";
@@ -148,13 +149,23 @@ export async function requestReset(_prev: ActionState, formData: FormData): Prom
   if (!isEmail(email)) return { error: "If an account exists for that email, a reset code is ready." };
   const users = (await activeUsersByEmail(email)).filter((user) => user.status === "active");
   let devCode: string | undefined;
+  const sent: boolean[] = [];
   for (const user of users) {
     const code = String(randomInt(100000, 999999));
     await run(`update users set reset_code = ?, reset_expires = ? where id = ?`, code, hoursFromNow(0.5), user.id);
+    const result = await sendMail({
+      to: email,
+      subject: `Reset your ${user.tenantName} password`,
+      text: `Your AI Sales360 reset code is ${code}. It expires in 30 minutes.\n\nIf you did not ask for this, you can ignore this email.`,
+    });
+    sent.push(result.ok);
     devCode = code;
   }
+  if (users.length && sent.every(Boolean)) {
+    return { error: "If an account exists for that email, a reset code was emailed. It expires in 30 minutes." };
+  }
   if (process.env.NODE_ENV !== "production" && devCode) {
-    return { warning: `Local demo only — no email is sent. Reset code: ${devCode}` };
+    return { error: `Email was not sent. Reset code: ${devCode}` };
   }
   return { error: "If an account exists for that email, a reset code is ready. It expires in 30 minutes." };
 }
@@ -345,7 +356,18 @@ export async function inviteUser(_prev: ActionState, formData: FormData): Promis
     recordId: id,
     summary: `Invited ${email} as ${role}.`,
   });
-  redirect(`/admin/users?notice=Invitation created&invite=${invite}`);
+  const link = `${await appOrigin()}/invite/${invite}`;
+  const mailed = await sendMail({
+    to: email,
+    subject: `You're invited to ${actor.tenantName}`,
+    text: `${actor.name} invited you to ${actor.tenantName} on AI Sales360 as ${roleLabel(role)}.\n\nSet your password here (this link expires in 7 days):\n${link}\n`,
+  });
+  const notice = mailed.ok
+    ? "Invitation emailed. The link below is a backup if it does not arrive."
+    : mailed.reason === "not_configured"
+      ? "Invitation created. Email is not configured, so share the link below."
+      : "Invitation created, but the email could not be sent. Share the link below.";
+  redirect(`/admin/users?notice=${encodeURIComponent(notice)}&invite=${invite}`);
 }
 
 export async function revokeInvite(formData: FormData) {
