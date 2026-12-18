@@ -366,9 +366,11 @@ export async function inviteUser(_prev: ActionState, formData: FormData): Promis
     subject: `You're invited to ${actor.tenantName}`,
     text: `${intro}\n\nSet your password here (this link expires in 7 days):\n${link}\n`,
   });
-  const notice = mailed.ok
-    ? "Invitation emailed. The link below is a backup if it does not arrive."
-    : mailed.reason === "not_configured"
+  if (mailed.ok) {
+    redirect(`/admin/users?notice=${encodeURIComponent("Invitation emailed.")}`);
+  }
+  const notice =
+    mailed.reason === "not_configured"
       ? "Invitation created. Email is not configured, so share the link below."
       : "Invitation created, but the email could not be sent. Share the link below.";
   redirect(`/admin/users?notice=${encodeURIComponent(notice)}&invite=${invite}`);
