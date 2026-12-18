@@ -2,7 +2,7 @@
 
 import { randomInt } from "crypto";
 import { redirect } from "next/navigation";
-import { one, run, transaction } from "@/db";
+import { all, one, run, transaction } from "@/db";
 import {
   MFA,
   PREAUTH,
@@ -357,10 +357,14 @@ export async function inviteUser(_prev: ActionState, formData: FormData): Promis
     summary: `Invited ${email} as ${role}.`,
   });
   const link = `${await appOrigin()}/invite/${invite}`;
+  const intro =
+    actor.name.trim().toLowerCase() === actor.tenantName.trim().toLowerCase()
+      ? `You have been invited to join ${actor.tenantName} on AI Sales360 as ${roleLabel(role)}.`
+      : `${actor.name} invited you to join ${actor.tenantName} on AI Sales360 as ${roleLabel(role)}.`;
   const mailed = await sendMail({
     to: email,
     subject: `You're invited to ${actor.tenantName}`,
-    text: `${actor.name} invited you to ${actor.tenantName} on AI Sales360 as ${roleLabel(role)}.\n\nSet your password here (this link expires in 7 days):\n${link}\n`,
+    text: `${intro}\n\nSet your password here (this link expires in 7 days):\n${link}\n`,
   });
   const notice = mailed.ok
     ? "Invitation emailed. The link below is a backup if it does not arrive."
@@ -381,6 +385,88 @@ export async function revokeInvite(formData: FormData) {
   );
   await audit({ tenantId: actor.tenantId, actorId: actor.id, action: "invite_revoked", recordType: "user", recordId: id, summary: "Revoked a pending invitation." });
   redirect("/admin/users?notice=Invitation revoked");
+}
+
+async function removeUserRecord(tenantId: string, actorId: string, target: { id: string; email: string }) {
+  const ownerTables = [
+    ["accounts", "owner_id"],
+    ["contacts", "owner_id"],
+    ["leads", "owner_id"],
+    ["opportunities", "owner_id"],
+    ["activities", "owner_id"],
+    ["requirements", "owner_id"],
+    ["candidates", "owner_id"],
+    ["submissions", "recruiter_id"],
+    ["placements", "owner_id"],
+    ["proposals", "owner_id"],
+    ["contracts", "owner_id"],
+    ["cases", "owner_id"],
+    ["campaigns", "owner_id"],
+    ["stage_history", "actor_id"],
+    ["audit_events", "actor_id"],
+  ] as const;
+  for (const [table, column] of ownerTables) {
+    await run(`update ${table} set ${column} = ? where tenant_id = ? and ${column} = ?`, actorId, tenantId, target.id);
+  }
+  await run(`delete from notifications where tenant_id = ? and user_id = ?`, tenantId, target.id);
+  await run(`delete from ai_feedback where tenant_id = ? and user_id = ?`, tenantId, target.id);
+  await run(`delete from sessions where user_id = ? or lower(email) = lower(?)`, target.id, target.email);
+  await run(`delete from login_attempts where lower(email) = lower(?)`, target.email);
+  await run(`delete from users where id = ? and tenant_id = ?`, target.id, tenantId);
+}
+
+export async function deleteUser(formData: FormData) {
+  const actor = await getCurrentUser();
+  if (!canManageTenant(actor.role)) redirect("/dashboard");
+  const id = text(formData.get("id"));
+  if (!id || id === actor.id) redirect("/admin/users?notice=You cannot delete your own account");
+  const target = await one<{ id: string; email: string; role: string }>(
+    `select id, email, role from users where id = ? and tenant_id = ?`,
+    id,
+    actor.tenantId,
+  );
+  if (!target) redirect("/admin/users?notice=User not found");
+  if (target.role === "super_admin" && actor.role !== "super_admin") {
+    redirect("/admin/users?notice=Only a Super Admin can delete another Super Admin");
+  }
+  await transaction(async () => {
+    await removeUserRecord(actor.tenantId, actor.id, target);
+  });
+  await audit({
+    tenantId: actor.tenantId,
+    actorId: actor.id,
+    action: "user_deleted",
+    recordType: "user",
+    recordId: target.id,
+    summary: `Deleted user ${target.email}.`,
+  });
+  redirect("/admin/users?notice=User deleted");
+}
+
+export async function deleteAllOtherUsers() {
+  const actor = await getCurrentUser();
+  if (!canManageTenant(actor.role)) redirect("/dashboard");
+  const others = await all<{ id: string; email: string; role: string }>(
+    `select id, email, role from users where tenant_id = ? and id <> ?`,
+    actor.tenantId,
+    actor.id,
+  );
+  const removable = others.filter((person) => person.role !== "super_admin" || actor.role === "super_admin");
+  if (!removable.length) redirect("/admin/users?notice=No other users to delete");
+  await transaction(async () => {
+    for (const target of removable) {
+      await removeUserRecord(actor.tenantId, actor.id, target);
+    }
+  });
+  await audit({
+    tenantId: actor.tenantId,
+    actorId: actor.id,
+    action: "users_deleted_all",
+    recordType: "user",
+    recordId: actor.tenantId,
+    summary: `Deleted ${removable.length} user(s) from the workspace.`,
+  });
+  redirect(`/admin/users?notice=${encodeURIComponent(`Deleted ${removable.length} user(s)`)}`);
 }
 
 export async function preauthWorkspaces() {

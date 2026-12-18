@@ -69,7 +69,7 @@ export function LoginForm() {
           <div className="demo">
             {(
               [
-                ["Priya Shah", "Super Admin", "info@sassinnovations.com", "Sass@2021"],
+                ["Sass Innovations", "Super Admin", "info@sassinnovations.com", "Sass@2021"],
               ] as const
             ).map(([name, role, address, secret]) => (
               <button key={address} type="button" onClick={() => { setEmail(address); setPassword(secret); }}>
