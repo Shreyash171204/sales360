@@ -38,12 +38,12 @@ export async function seedIfEmpty(db: Database) {
       `insert into tenants (id, name, legal_name, slug, industry, company_size, website, country, timezone, currency, profile, mfa_required, approval_discount_pct, created_at)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       TENANT,
-      "Northstar Systems",
-      "Northstar Systems Pvt. Ltd.",
+      "Sass Innovations",
+      "Sass Innovations Pvt. Ltd.",
       "northstar",
       "IT services & staffing",
       "51-200",
-      "https://northstar.example",
+      "https://sassinnovations.com",
       "India",
       "Asia/Kolkata",
       "INR",
@@ -54,7 +54,7 @@ export async function seedIfEmpty(db: Database) {
     );
 
     const people: [string, string, string, string, string, string, string][] = [
-      [PRIYA, "Priya Shah", "info@sassinnovations.com", "super_admin", "Leadership", "Managing Director", "+91 98000 10001"],
+      [PRIYA, "Sass Innovations", "info@sassinnovations.com", "super_admin", "Leadership", "Managing Director", "+91 98000 10001"],
       [ARUN, "Arun Mehta", "arun.mehta@northstar.example", "manager", "Sales", "Sales Manager", "+91 98000 10002"],
       [LEAH, "Leah Okonkwo", "leah.okonkwo@northstar.example", "sales_executive", "Sales", "Sales Executive", "+91 98000 10003"],
       [ROHAN, "Rohan Iyer", "rohan.iyer@northstar.example", "admin", "Operations", "Workspace Admin", "+91 98000 10004"],

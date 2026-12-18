@@ -129,6 +129,10 @@ async function ensureColumns() {
   for (const [from, to] of roleMap) {
     await query("update users set role = ? where role = ?", [to, from]);
   }
+  await query("update users set name = 'Sass Innovations' where lower(email) = 'info@sassinnovations.com' and name = 'Priya Shah'");
+  await query(
+    "update tenants set name = 'Sass Innovations', legal_name = 'Sass Innovations Pvt. Ltd.', website = 'https://sassinnovations.com' where name = 'Northstar Systems'",
+  );
 }
 
 async function init() {
