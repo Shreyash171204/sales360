@@ -15,6 +15,7 @@
     "@types/pg": "^8.23.1",
     "country-state-city": "^3.2.1",
     "next": "16.4.5",
+    "nodemailer": "^10.6.7",
     "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "embedded-postgres": "^19.0.0-beta.20",

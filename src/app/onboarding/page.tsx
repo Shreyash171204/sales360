@@ -9,7 +9,7 @@ export default function OnboardingPage() {
       <section className="auth-story">
         <div>
           <p className="eyebrow">Tenant setup</p>
-          <h1>Name the company. Choose how it sells. Walk in as the owner.</h1>
+          <h1>Name the company. Choose how it sells. Walk in as Super Admin.</h1>
         </div>
         <p>General B2B, IT staffing, or both. The draft stays in this browser if you leave.</p>
       </section>

@@ -71,7 +71,7 @@ export function OnboardingForm() {
         <label className="field">Work email *<input name="adminEmail" type="email" value={draft.adminEmail} onChange={set("adminEmail")} /></label>
         <label className="field">Password *<input name="password" type="password" value={draft.password} onChange={set("password")} /></label>
         {state?.fieldErrors?.password ? <p className="err">{state.fieldErrors.password}</p> : null}
-        <p className="muted">You can leave and come back. This browser keeps the draft until you create the workspace.</p>
+        <p className="muted">You become Super Admin of this workspace. Invite others later and assign Admin, Manager, Sales Executive, Support, or Viewer.</p>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         {step > 0 ? (
