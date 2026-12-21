@@ -13,7 +13,7 @@ export const instant = false;
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
   if (!canAccess(user.role, "pipeline")) redirect("/dashboard?notice=You do not have access to that area");
-  const columns = pipelineBoard(user);
+  const columns = await pipelineBoard(user);
   const sp = await searchParams;
   return (
     <div className="stack">

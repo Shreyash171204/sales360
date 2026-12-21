@@ -10,7 +10,7 @@ export const instant = false;
 export default async function PlacementsPage() {
   const user = await getCurrentUser();
   if (!canAccess(user.role, "placements")) redirect("/dashboard?notice=You do not have access to that area");
-  const rows = listPlacements(user);
+  const rows = await listPlacements(user);
   return (
     <div className="stack">
       <PageHeader title="Placements" />

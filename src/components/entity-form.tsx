@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/lib/types";
+import { isEmail } from "@/lib/validate";
 import { City, Country, State } from "country-state-city";
+import { ConfirmDialog } from "./confirm-form";
 
 export type Field = {
   name: string;
@@ -20,14 +22,21 @@ export function EntityForm({
   fields,
   hidden,
   submitLabel,
+  confirm = true,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   fields: Field[];
   hidden?: Record<string, string>;
   submitLabel: string;
+  confirm?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
   const [dirty, setDirty] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const confirmed = useRef(false);
+  const creating = /^create\b/i.test(submitLabel);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((field) => [field.name, field.defaultValue ?? ""])),
   );
@@ -53,9 +62,43 @@ export function EntityForm({
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       className="card stack"
       noValidate
+      onSubmit={(event) => {
+        const nextErrors: Record<string, string> = {};
+        for (const field of fields) {
+          const val = (values[field.name] ?? "").trim();
+          if (field.required) {
+            if (field.type === "checkbox" && val !== "yes") {
+              nextErrors[field.name] = `${field.label} is required.`;
+              continue;
+            }
+            if (field.type !== "checkbox" && !val) {
+              nextErrors[field.name] = `${field.label} is required.`;
+              continue;
+            }
+          }
+          if (field.type === "email" && val && !isEmail(val)) {
+            nextErrors[field.name] = "Enter a valid email address with a complete domain (for example, name@company.com).";
+          }
+        }
+        if (Object.keys(nextErrors).length) {
+          event.preventDefault();
+          setConfirming(false);
+          setLocalErrors(nextErrors);
+          return;
+        }
+        if (!confirm || state?.warning) return;
+        if (confirmed.current) {
+          confirmed.current = false;
+          return;
+        }
+        event.preventDefault();
+        setLocalErrors({});
+        setConfirming(true);
+      }}
       onChange={(event) => {
         const target = event.target;
         if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
@@ -89,7 +132,7 @@ export function EntityForm({
           <label key={field.name} className={`field ${field.wide ? "wide" : ""}`}>
             <span>
               {field.label}
-              {field.required ? " *" : ""}
+              {field.required ? <span className="req" aria-hidden="true"> *</span> : null}
             </span>
             {field.name === "country" ? (
               <select name="country" value={values.country ?? ""} onChange={() => undefined}>
@@ -129,7 +172,13 @@ export function EntityForm({
                 ))}
               </select>
             ) : field.type === "select" ? (
-              <select name={field.name} value={values[field.name] ?? ""} onChange={() => undefined}>
+              <select
+                name={field.name}
+                value={values[field.name] ?? ""}
+                required={field.required}
+                aria-invalid={Boolean(localErrors[field.name] || state?.fieldErrors?.[field.name])}
+                onChange={() => undefined}
+              >
                 <option value="">Select</option>
                 {field.options?.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -138,21 +187,34 @@ export function EntityForm({
                 ))}
               </select>
             ) : field.type === "textarea" ? (
-              <textarea name={field.name} value={values[field.name] ?? ""} onChange={() => undefined} />
+              <textarea name={field.name} value={values[field.name] ?? ""} required={field.required} onChange={() => undefined} />
             ) : field.type === "checkbox" ? (
               <input name={field.name} type="checkbox" value="yes" checked={(values[field.name] ?? "") === "yes"} onChange={() => undefined} />
             ) : field.type === "file" ? (
-              <input name={field.name} type="file" accept={field.hint} />
+              <input name={field.name} type="file" accept={field.hint} required={field.required} />
             ) : (
               <input name={field.name} type={field.type ?? "text"} required={field.required} value={values[field.name] ?? ""} onChange={() => undefined} />
             )}
-            {state?.fieldErrors?.[field.name] ? <p className="err">{state.fieldErrors[field.name]}</p> : null}
+            {localErrors[field.name] || state?.fieldErrors?.[field.name] ? <p className="err">{localErrors[field.name] || state?.fieldErrors?.[field.name]}</p> : null}
           </label>
         ))}
       </div>
       <button className="btn-primary" disabled={pending}>
         {pending ? "Saving…" : state?.warning ? "Save anyway" : submitLabel}
       </button>
+      {confirming ? (
+        <ConfirmDialog
+          title={creating ? "Create this record?" : "Save this record?"}
+          message={creating ? "This adds a new record to the workspace." : "This updates the existing record."}
+          confirmLabel={submitLabel}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            confirmed.current = true;
+            setConfirming(false);
+            formRef.current?.requestSubmit();
+          }}
+        />
+      ) : null}
     </form>
   );
 }

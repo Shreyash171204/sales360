@@ -14,7 +14,7 @@ export default async function MfaPage() {
             ? "This workspace is asking for the code you enrolled."
             : "Policy requires a second step. Choose a 6-digit code and enter it to finish signing in. Keep it — this demo does not use an authenticator app."}
         </p>
-        <EntityForm action={verifyMfa} submitLabel="Continue" fields={[{ name: "code", label: "6-digit code", required: true }]} />
+        <EntityForm confirm={false} action={verifyMfa} submitLabel="Continue" fields={[{ name: "code", label: "6-digit code", required: true }]} />
       </div>
     </main>
   );

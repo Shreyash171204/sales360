@@ -5,6 +5,7 @@ import { updatePicklist, updateWorkspace } from "@/lib/actions/workspace";
 import { logoutAll } from "@/lib/actions/auth";
 import { getCurrentUser } from "@/lib/auth";
 import { one } from "@/db";
+import { canManageTenant } from "@/lib/permissions";
 import { settingList } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -12,13 +13,14 @@ export const instant = false;
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
-  const tenant = one<{ name: string; legalName: string | null; industry: string | null; website: string | null; country: string; timezone: string; currency: string; profile: string; mfaRequired: number; approvalDiscountPct: number }>(
+  if (!canManageTenant(user.role)) redirect("/dashboard?notice=You do not have access to that area");
+  const tenant = await one<{ name: string; legalName: string | null; industry: string | null; website: string | null; country: string; timezone: string; currency: string; profile: string; mfaRequired: number; approvalDiscountPct: number }>(
     `select name, legal_name, industry, website, country, timezone, currency, profile, mfa_required, approval_discount_pct from tenants where id = ?`,
     user.tenantId,
   );
   const sp = await searchParams;
   const lists = ["lead_sources", "industries", "lost_reasons", "service_lines", "account_types"];
+  const picklists = await Promise.all(lists.map(async (key) => ({ key, value: (await settingList(user.tenantId, key, [])).join(", ") })));
   return (
     <div className="stack">
       <PageHeader eyebrow={user.slug} title="Tenant settings" action={<form action={logoutAll}><button className="btn-ghost">Sign out everywhere</button></form>} />
@@ -39,13 +41,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           { name: "mfaRequired", label: "Require a second step at sign-in", type: "checkbox", defaultValue: tenant?.mfaRequired ? "yes" : "" },
         ]}
       />
-      {lists.map((key) => (
+      {picklists.map(({ key, value }) => (
         <EntityForm
           key={key}
           action={updatePicklist}
           submitLabel={`Save ${key.replaceAll("_", " ")}`}
           hidden={{ key }}
-          fields={[{ name: "value", label: key.replaceAll("_", " "), defaultValue: settingList(user.tenantId, key, []).join(", "), wide: true }]}
+          fields={[{ name: "value", label: key.replaceAll("_", " "), defaultValue: value, wide: true }]}
         />
       ))}
     </div>

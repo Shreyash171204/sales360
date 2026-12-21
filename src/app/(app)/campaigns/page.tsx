@@ -14,8 +14,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   const user = await getCurrentUser();
   if (!canAccess(user.role, "campaigns")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listCampaigns(user);
-  const contacts = listContacts(user, {});
+  const rows = await listCampaigns(user);
+  const contacts = await listContacts(user, {});
   return (
     <div className="stack">
       <PageHeader eyebrow="Business development" title="Campaigns" />

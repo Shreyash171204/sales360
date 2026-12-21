@@ -4,12 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { login } from "@/lib/actions/auth";
 
-const DEMOS = [
-  ["Leah Okonkwo", "BDM", "leah.okonkwo@northstar.example"],
-  ["Arun Mehta", "Sales manager", "arun.mehta@northstar.example"],
-  ["Rohan Iyer", "Recruiter", "rohan.iyer@northstar.example"],
-  ["Priya Shah", "Owner", "info@sassinnovations.com"],
-];
+const showDemos = process.env.NODE_ENV !== "production";
 
 function GoogleMark() {
   return (
@@ -24,8 +19,8 @@ function GoogleMark() {
 
 export function LoginForm() {
   const [state, action, pending] = useActionState(login, null);
-  const [email, setEmail] = useState("info@sassinnovations.com");
-  const [password, setPassword] = useState("Sass@2021");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [googleNote, setGoogleNote] = useState("");
   return (
     <form action={action} className="stack login-form">
@@ -68,23 +63,22 @@ export function LoginForm() {
         Sign in with Google
       </button>
       {googleNote ? <p className="muted" style={{ margin: 0, textAlign: "center" }}>{googleNote}</p> : null}
-      <details className="login-demos">
-        <summary>Demo accounts</summary>
-        <div className="demo">
-          {DEMOS.map(([name, role, address]) => (
-            <button
-              key={address}
-              type="button"
-              onClick={() => {
-                setEmail(address);
-                setPassword(address === "info@sassinnovations.com" ? "Sass@2021" : "Sales360!");
-              }}
-            >
-              {name} · {role}
-            </button>
-          ))}
-        </div>
-      </details>
+      {showDemos ? (
+        <details className="login-demos">
+          <summary>Demo accounts</summary>
+          <div className="demo">
+            {(
+              [
+                ["Sass Innovations", "Super Admin", "info@sassinnovations.com", "Sass@2021"],
+              ] as const
+            ).map(([name, role, address, secret]) => (
+              <button key={address} type="button" onClick={() => { setEmail(address); setPassword(secret); }}>
+                {name} · {role}
+              </button>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </form>
   );
 }

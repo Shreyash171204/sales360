@@ -13,7 +13,7 @@ export default function HomePage() {
       <section className="auth-panel">
         <div className="auth-card">
           <h2>Open the workspace</h2>
-          <p className="muted">A Northstar Systems demo is ready, or start a new tenant.</p>
+          <p className="muted">Your Sass Innovations workspace is ready, or start a new tenant.</p>
           <Link className="btn-primary" href="/login">Sign in</Link>
           <Link className="btn-ghost" href="/onboarding">Create a workspace</Link>
         </div>

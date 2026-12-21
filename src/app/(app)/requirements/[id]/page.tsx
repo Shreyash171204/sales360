@@ -12,7 +12,7 @@ export default async function RequirementDetail({ params }: { params: Promise<{ 
   const user = await getCurrentUser();
   if (!canAccess(user.role, "requirements")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getRequirement(user, id);
+  const data = await getRequirement(user, id);
   if (!data) notFound();
   const item = data.requirement;
   return (

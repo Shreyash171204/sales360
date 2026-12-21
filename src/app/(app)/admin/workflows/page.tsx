@@ -2,8 +2,10 @@ import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader } from "@/components/ui";
 import { saveRule, setRuleActive } from "@/lib/actions/workspace";
+import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { formatWhen } from "@/lib/format";
+import { canManageTenant } from "@/lib/permissions";
 import { listRules, listRuns, stagesFor } from "@/lib/queries";
 import { q } from "@/lib/search";
 
@@ -11,9 +13,9 @@ export const instant = false;
 
 export default async function WorkflowsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard?notice=You do not have access to that area");
-  const rules = listRules(user.tenantId);
-  const runs = listRuns(user.tenantId);
+  if (!canManageTenant(user.role)) redirect("/dashboard?notice=You do not have access to that area");
+  const rules = await listRules(user.tenantId);
+  const runs = await listRuns(user.tenantId);
   const sp = await searchParams;
   return (
     <div className="stack">
@@ -25,7 +27,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
         submitLabel="Save inactive rule"
         fields={[
           { name: "name", label: "Name", required: true },
-          { name: "toStage", label: "When stage becomes", type: "select", options: stagesFor(user.tenantId).map((stage) => ({ value: stage.name, label: stage.name })) },
+          { name: "toStage", label: "When stage becomes", type: "select", required: true, options: (await stagesFor(user.tenantId)).map((stage) => ({ value: stage.name, label: stage.name })) },
           { name: "subject", label: "Task to create", required: true },
         ]}
       />
@@ -35,11 +37,11 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
           <article key={rule.id} className="card">
             <h2>{rule.name}</h2>
             <p>{rule.active ? "Active" : "Inactive"} · {rule.conditionJson}</p>
-            <form action={setRuleActive}>
+            <ConfirmForm action={setRuleActive} title={rule.active ? "Pause this workflow?" : "Activate this workflow?"} message="This changes whether the rule runs." confirmLabel={rule.active ? "Pause" : "Activate"}>
               <input type="hidden" name="id" value={rule.id} />
               <input type="hidden" name="active" value={rule.active ? "0" : "1"} />
               <button className="btn-ghost">{rule.active ? "Pause" : "Activate"}</button>
-            </form>
+            </ConfirmForm>
           </article>
         );
       })}

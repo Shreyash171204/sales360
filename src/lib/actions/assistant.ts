@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { all, one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccess, canSeeCandidateRates } from "@/lib/permissions";
+import { canAccess, canSeeCandidateRates, limitsOwnSales } from "@/lib/permissions";
 import { money } from "@/lib/format";
 import { audit, nid, nowIso } from "@/lib/records";
 import type { AssistantReply } from "@/lib/types";
@@ -16,7 +16,7 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   const q = question.trim();
   if (!q) return { kind: "unknown", text: "Ask about a record, your tasks, or the pipeline.", sources: [] };
   if (q.length > 500) return { kind: "unknown", text: "That question is too long to answer safely.", sources: [] };
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "ai_query",
@@ -34,7 +34,7 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   }
 
   if (/overdue|due today|my tasks|tasks/.test(lower)) {
-    const rows = all<{ id: string; subject: string; dueAt: string; status: string }>(
+    const rows = await all<{ id: string; subject: string; dueAt: string; status: string }>(
       `select id, subject, due_at, status from activities where tenant_id = ? and owner_id = ? and type = 'task' and status = 'open' order by due_at limit 6`,
       user.tenantId,
       user.id,
@@ -51,9 +51,9 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
     if (!canAccess(user.role, "opportunities")) {
       return { kind: "answer", text: "I can't summarize pipeline data for your role.", sources: [] };
     }
-    const owner = user.role === "bdm" ? "and owner_id = ?" : "";
-    const params = user.role === "bdm" ? [user.tenantId, user.id] : [user.tenantId];
-    const row = one<{ total: number; count: number }>(
+    const owner = limitsOwnSales(user) ? "and owner_id = ?" : "";
+    const params = limitsOwnSales(user) ? [user.tenantId, user.id] : [user.tenantId];
+    const row = await one<{ total: number; count: number }>(
       `select coalesce(sum(amount * probability / 100.0), 0) as total, count(*) as count
        from opportunities where tenant_id = ? ${owner} and status = 'open'`,
       ...params,
@@ -68,7 +68,7 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   const draft = lower.match(/draft (?:an |a )?(?:email|follow-up|follow up)(?: to| for)?\s+(.+)/);
   if (draft) {
     const name = draft[1].replace(/[?.]/g, "").trim();
-    const contact = one<{ id: string; name: string; title: string | null; email: string | null; consent: string; accountName: string | null }>(
+    const contact = await one<{ id: string; name: string; title: string | null; email: string | null; consent: string; accountName: string | null }>(
       `select c.id, c.name, c.title, c.email, c.consent, a.name as account_name
        from contacts c left join accounts a on a.id = c.account_id
        where c.tenant_id = ? and lower(c.name) like ?`,
@@ -99,10 +99,10 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   }
 
   if (/summarize|summary|brief/.test(lower)) {
-    const account = all<{ id: string; name: string; health: string | null; healthReason: string | null }>(
+    const account = (await all<{ id: string; name: string; health: string | null; healthReason: string | null }>(
       `select id, name, health, health_reason from accounts where tenant_id = ?`,
       user.tenantId,
-    ).find((item) => lower.includes(item.name.toLowerCase()));
+    )).find((item) => lower.includes(item.name.toLowerCase()));
     if (!account) {
       return {
         kind: "unknown",
@@ -111,7 +111,7 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
       };
     }
     const opps = canAccess(user.role, "opportunities")
-      ? all<{ name: string; amount: number; currency: string; status: string }>(
+      ? await all<{ name: string; amount: number; currency: string; status: string }>(
           `select name, amount, currency, status from opportunities where tenant_id = ? and account_id = ?`,
           user.tenantId,
           account.id,
@@ -133,9 +133,9 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   }
 
   if (/who should i call|hot lead|priorit/.test(lower) && canAccess(user.role, "leads")) {
-    const owner = user.role === "bdm" ? "and owner_id = ?" : "";
-    const params = user.role === "bdm" ? [user.tenantId, user.id] : [user.tenantId];
-    const leads = all<{ id: string; name: string | null; company: string | null; score: number; scoreReasons: string | null }>(
+    const owner = limitsOwnSales(user) ? "and owner_id = ?" : "";
+    const params = limitsOwnSales(user) ? [user.tenantId, user.id] : [user.tenantId];
+    const leads = await all<{ id: string; name: string | null; company: string | null; score: number; scoreReasons: string | null }>(
       `select id, name, company, score, score_reasons from leads
        where tenant_id = ? ${owner} and status in ('New','Working','Qualified')
        order by score desc limit 3`,
@@ -155,7 +155,7 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
   }
 
   if (/requirement|staffing|submission/.test(lower) && canAccess(user.role, "requirements")) {
-    const rows = all<{ id: string; title: string; status: string; accountName: string }>(
+    const rows = await all<{ id: string; title: string; status: string; accountName: string }>(
       `select r.id, r.title, r.status, a.name as account_name from requirements r join accounts a on a.id = r.account_id
        where r.tenant_id = ? and r.status not in ('Filled','Cancelled') order by r.updated_at desc limit 5`,
       user.tenantId,
@@ -187,7 +187,7 @@ export async function recordDraft(formData: FormData) {
   if (formData.get("confirm") !== "yes") return;
   const id = nid("act");
   const now = nowIso();
-  run(
+  await run(
     `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, created_at, updated_at, version)
      values (?, ?, 'email', ?, ?, 'completed', 'Normal', ?, ?, ?, ?, 'Recorded by user. Not delivered to an external mailbox.', ?, ?, 1)`,
     id,
@@ -201,7 +201,7 @@ export async function recordDraft(formData: FormData) {
     now,
     now,
   );
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "ai_accept",
@@ -214,7 +214,7 @@ export async function recordDraft(formData: FormData) {
 
 export async function saveScoreFeedback(formData: FormData) {
   const user = await getCurrentUser();
-  run(
+  await run(
     `insert into ai_feedback (id, tenant_id, user_id, record_type, record_id, useful, reason, created_at)
      values (?, ?, ?, 'lead', ?, ?, ?, ?)`,
     nid("fb"),

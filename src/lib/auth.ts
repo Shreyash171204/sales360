@@ -1,8 +1,11 @@
-import { cookies } from "next/headers";
+import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { one, run } from "@/db";
 import { hoursFromNow, nid, nowIso, token } from "./records";
-import { ROLES, type Role, type SessionUser } from "./types";
+import { normalizeStoredRole } from "./permissions";
+import { type Role, type SessionUser } from "./types";
 
 const SESSION = "sales360_session";
 const MFA = "sales360_mfa";
@@ -25,9 +28,9 @@ export async function clearAuthCookie(name: typeof SESSION | typeof MFA | typeof
   jar.delete(name);
 }
 
-export function writeSession(input: { userId?: string | null; email?: string | null; kind: string; hours: number }) {
+export async function writeSession(input: { userId?: string | null; email?: string | null; kind: string; hours: number }) {
   const value = token();
-  run(
+  await run(
     `insert into sessions (token, user_id, email, kind, expires_at, created_at) values (?, ?, ?, ?, ?, ?)`,
     value,
     input.userId ?? null,
@@ -39,11 +42,18 @@ export function writeSession(input: { userId?: string | null; email?: string | n
   return value;
 }
 
-export async function getCurrentUser(): Promise<SessionUser> {
-  const jar = await cookies();
-  const value = jar.get(SESSION)?.value;
-  if (!value) redirect("/login");
-  const row = one<{
+export async function currentSessionToken() {
+  const header = (await headers()).get("authorization") ?? "";
+  const bearer = /^Bearer\s+(\S+)/i.exec(header)?.[1];
+  if (bearer) return bearer;
+  return (await cookies()).get(SESSION)?.value ?? "";
+}
+
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  await connection();
+  const value = await currentSessionToken();
+  if (!value) return null;
+  const row = await one<{
     id: string;
     tenantId: string;
     name: string;
@@ -65,16 +75,18 @@ export async function getCurrentUser(): Promise<SessionUser> {
      from sessions s
      join users u on u.id = s.user_id
      join tenants t on t.id = u.tenant_id
-     where s.token = ? and s.kind = 'session' and s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+     where s.token = ? and s.kind = 'session' and s.expires_at > ?`,
     value,
+    nowIso(),
   );
-  if (!row || row.status !== "active" || !ROLES.includes(row.role as Role)) redirect("/login");
+  const role = row ? normalizeStoredRole(row.role) : null;
+  if (!row || row.status !== "active" || !role) return null;
   return {
     id: row.id,
     tenantId: row.tenantId,
     name: row.name,
     email: row.email,
-    role: row.role as Role,
+    role,
     team: row.team ?? "",
     title: row.title ?? "",
     status: row.status,
@@ -86,11 +98,17 @@ export async function getCurrentUser(): Promise<SessionUser> {
     mfaRequired: Boolean(row.mfaRequired),
     approvalDiscountPct: Number(row.approvalDiscountPct),
   };
+});
+
+export async function getCurrentUser(): Promise<SessionUser> {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  return user;
 }
 
-export function tooManyAttempts(email: string) {
+export async function tooManyAttempts(email: string) {
   const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const row = one<{ count: number }>(
+  const row = await one<{ count: number }>(
     `select count(*) as count from login_attempts where lower(email) = lower(?) and created_at > ?`,
     email,
     since,
@@ -98,12 +116,12 @@ export function tooManyAttempts(email: string) {
   return Number(row?.count ?? 0) >= 5;
 }
 
-export function recordAttempt(email: string) {
-  run(`insert into login_attempts (id, email, created_at) values (?, ?, ?)`, nid("try"), email.toLowerCase(), nowIso());
+export async function recordAttempt(email: string) {
+  await run(`insert into login_attempts (id, email, created_at) values (?, ?, ?)`, nid("try"), email.toLowerCase(), nowIso());
 }
 
-export function clearAttempts(email: string) {
-  run(`delete from login_attempts where lower(email) = lower(?)`, email);
+export async function clearAttempts(email: string) {
+  await run(`delete from login_attempts where lower(email) = lower(?)`, email);
 }
 
 export async function readCookie(name: typeof SESSION | typeof MFA | typeof PREAUTH) {

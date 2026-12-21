@@ -1,9 +1,38 @@
+const TWO_LETTER_TLDS = new Set([
+  "in",
+  "uk",
+  "us",
+  "ca",
+  "au",
+  "de",
+  "fr",
+  "io",
+  "ai",
+  "sg",
+  "ae",
+  "nl",
+  "jp",
+  "eu",
+  "ch",
+  "se",
+  "nz",
+  "me",
+  "tv",
+  "gg",
+]);
+
 export function text(value: FormDataEntryValue | null) {
   return String(value ?? "").trim();
 }
 
 export function isEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  const trimmed = value.trim();
+  if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(trimmed)) {
+    return false;
+  }
+  const tld = trimmed.split(".").pop()?.toLowerCase() ?? "";
+  if (tld.length >= 3) return /^[a-z]+$/.test(tld);
+  return TWO_LETTER_TLDS.has(tld);
 }
 
 export function isPhone(value: string) {

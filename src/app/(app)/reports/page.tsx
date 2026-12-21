@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { Bars, COLORS, Donut } from "@/components/charts";
+import { ReportTabs } from "@/components/report-tabs";
 import { PageHeader } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { compactMoney, money } from "@/lib/format";
@@ -17,7 +18,7 @@ const TABS = [
   ["winloss", "Win / loss"],
   ["team", "Team performance"],
   ["staffing", "Staffing reports"],
-];
+] as const;
 
 export default async function ReportsPage({
   searchParams,
@@ -28,7 +29,7 @@ export default async function ReportsPage({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "reports")) redirect("/dashboard?notice=You do not have access to that area");
   const tab = q((await searchParams).tab) || "sales";
-  const data = reports(user);
+  const data = await reports(user);
   const max = Math.max(...data.funnel.map((row) => Number(row.count)), 1);
   const sources = data.sources.map((row, index) => ({
     name: row.source,
@@ -41,11 +42,7 @@ export default async function ReportsPage({
         title="Reports"
         action={canExport(user.role) ? <a className="btn-primary" href="/api/reports/pipeline">Export</a> : <span className="muted">Export is off for this role</span>}
       />
-      <nav className="tabs">
-        {TABS.map(([id, label]) => (
-          <Link key={id} className={tab === id ? "on" : ""} href={id === "sales" ? "/reports" : `/reports?tab=${id}`}>{label}</Link>
-        ))}
-      </nav>
+      <ReportTabs tabs={TABS} active={tab} />
       {tab === "leads" ? (
         <article className="card stack">
           <h2>Lead funnel</h2>

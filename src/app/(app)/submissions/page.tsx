@@ -14,7 +14,7 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
   const user = await getCurrentUser();
   if (!canAccess(user.role, "submissions")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listSubmissions(user);
+  const rows = await listSubmissions(user);
   return (
     <div className="stack">
       <PageHeader title="Submissions" />
@@ -25,8 +25,8 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
           submitLabel="Create submission"
           hidden={q(sp.requirement) ? { requirementId: q(sp.requirement) } : undefined}
           fields={[
-            { name: "candidateId", label: "Candidate", type: "select", required: true, options: listCandidates(user, {}).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { name: string }).name) })) },
-            ...(q(sp.requirement) ? [] : [{ name: "requirementId", label: "Requirement", type: "select" as const, required: true, options: listRequirements(user, {}).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { title: string }).title) })) }]),
+            { name: "candidateId", label: "Candidate", type: "select", required: true, options: (await listCandidates(user, {})).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { name: string }).name) })) },
+            ...(q(sp.requirement) ? [] : [{ name: "requirementId", label: "Requirement", type: "select" as const, required: true, options: (await listRequirements(user, {})).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { title: string }).title) })) }]),
             { name: "status", label: "Status", type: "select", defaultValue: "Submitted", options: ["Draft", "Submitted", "Client Review", "Shortlisted", "Interview", "Rejected", "Withdrawn", "Selected"].map((item) => ({ value: item, label: item })) },
             { name: "proposedRate", label: "Proposed rate", type: "number" },
             { name: "notes", label: "Notes", type: "textarea", wide: true },

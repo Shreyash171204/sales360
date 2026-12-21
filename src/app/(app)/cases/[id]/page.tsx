@@ -14,7 +14,7 @@ export default async function CaseDetail({ params }: { params: Promise<{ id: str
   const user = await getCurrentUser();
   if (!canAccess(user.role, "cases")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getCase(user, id);
+  const data = await getCase(user, id);
   if (!data) notFound();
   const item = data.supportCase;
   const risk = String(item.slaDueAt ?? "") < new Date().toISOString() && item.status !== "Closed";

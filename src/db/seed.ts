@@ -1,5 +1,12 @@
-import type { DatabaseSync } from "node:sqlite";
 import { hashPassword } from "../lib/password";
+
+type SqlValue = string | number | null;
+
+type Database = {
+  one: <T>(sql: string, ...params: SqlValue[]) => Promise<T | undefined>;
+  run: (sql: string, ...params: SqlValue[]) => Promise<{ changes: number }>;
+  transaction: <T>(fn: () => Promise<T>) => Promise<T>;
+};
 
 const TENANT = "ten_northstar";
 const PRIYA = "usr_priya";
@@ -17,31 +24,26 @@ function iso(days: number) {
   return date.toISOString();
 }
 
-export function seedIfEmpty(db: DatabaseSync) {
-  const existing = db.prepare("select count(*) as count from tenants").get() as { count: number };
-  if (Number(existing.count) > 0) return;
+export async function seedIfEmpty(db: Database) {
+  const { one, run, transaction } = db;
+  const existing = await one<{ count: number }>("select count(*) as count from tenants");
+  if (Number(existing?.count ?? 0) > 0) return;
 
   const now = iso(0);
   const password = hashPassword("Sales360!");
   const ownerPassword = hashPassword("Sass@2021");
-  const insert = db.prepare.bind(db);
 
-  const run = (sql: string, ...params: (string | number | null)[]) => {
-    insert(sql).run(...params);
-  };
-
-  db.exec("BEGIN");
-  try {
-    run(
+  await transaction(async () => {
+    await run(
       `insert into tenants (id, name, legal_name, slug, industry, company_size, website, country, timezone, currency, profile, mfa_required, approval_discount_pct, created_at)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       TENANT,
-      "Northstar Systems",
-      "Northstar Systems Pvt. Ltd.",
+      "Sass Innovations",
+      "Sass Innovations Pvt. Ltd.",
       "northstar",
       "IT services & staffing",
       "51-200",
-      "https://northstar.example",
+      "https://sassinnovations.com",
       "India",
       "Asia/Kolkata",
       "INR",
@@ -52,16 +54,16 @@ export function seedIfEmpty(db: DatabaseSync) {
     );
 
     const people: [string, string, string, string, string, string, string][] = [
-      [PRIYA, "Priya Shah", "info@sassinnovations.com", "owner", "Leadership", "Managing Director", "+91 98000 10001"],
+      [PRIYA, "Sass Innovations", "info@sassinnovations.com", "super_admin", "Leadership", "Managing Director", "+91 98000 10001"],
       [ARUN, "Arun Mehta", "arun.mehta@northstar.example", "manager", "Sales", "Sales Manager", "+91 98000 10002"],
-      [LEAH, "Leah Okonkwo", "leah.okonkwo@northstar.example", "bdm", "Sales", "Business Development Manager", "+91 98000 10003"],
-      [ROHAN, "Rohan Iyer", "rohan.iyer@northstar.example", "recruiter", "Resourcing", "Lead Recruiter", "+91 98000 10004"],
-      [MAYA, "Maya Chen", "maya.chen@northstar.example", "delivery", "Delivery", "Account Manager", "+91 98000 10005"],
-      [NORA, "Nora Khan", "nora.khan@northstar.example", "finance", "Commercial", "Commercial Lead", "+91 98000 10006"],
-      [SAM, "Sam Patel", "sam.patel@northstar.example", "auditor", "Assurance", "Internal Auditor", "+91 98000 10007"],
+      [LEAH, "Leah Okonkwo", "leah.okonkwo@northstar.example", "sales_executive", "Sales", "Sales Executive", "+91 98000 10003"],
+      [ROHAN, "Rohan Iyer", "rohan.iyer@northstar.example", "admin", "Operations", "Workspace Admin", "+91 98000 10004"],
+      [MAYA, "Maya Chen", "maya.chen@northstar.example", "support", "Support", "Support Specialist", "+91 98000 10005"],
+      [NORA, "Nora Khan", "nora.khan@northstar.example", "viewer", "Commercial", "Read-only Analyst", "+91 98000 10006"],
+      [SAM, "Sam Patel", "sam.patel@northstar.example", "viewer", "Assurance", "Auditor Viewer", "+91 98000 10007"],
     ];
     for (const [id, name, email, role, team, title, phone] of people) {
-      run(
+      await run(
         `insert into users (id, tenant_id, name, email, password_hash, role, team, title, phone, status, mfa_enabled, created_at)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)`,
         id,
@@ -85,10 +87,10 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["account_types", ["Prospect", "Customer", "Partner"]],
     ];
     for (const [key, value] of lists) {
-      run(`insert into settings (tenant_id, key, value) values (?, ?, ?)`, TENANT, key, JSON.stringify(value));
+      await run(`insert into settings (tenant_id, key, value) values (?, ?, ?)`, TENANT, key, JSON.stringify(value));
     }
 
-    run(
+    await run(
       `insert into pipelines (id, tenant_id, name, is_default) values ('pip_services', ?, 'IT services', 1)`,
       TENANT,
     );
@@ -101,7 +103,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["stg_lost", "Closed Lost", 0, 6, "lost"],
     ];
     for (const [id, name, probability, sort, kind] of stages) {
-      run(
+      await run(
         `insert into stages (id, tenant_id, pipeline_id, name, probability, sort_order, kind) values (?, ?, 'pip_services', ?, ?, ?, ?)`,
         id,
         TENANT,
@@ -120,7 +122,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["acc_harbor", "Harbor Insurance", "Customer", "Insurance", "https://harbor.example", "West", "India", ARUN, "Strong", "Closed-won claims work and a live service-desk placement."],
     ];
     for (const [id, name, type, industry, website, region, country, owner, health, reason] of accounts) {
-      run(
+      await run(
         `insert into accounts (id, tenant_id, name, type, industry, website, region, country, owner_id, status, health, health_reason, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, 1)`,
         id,
@@ -147,7 +149,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["con_paul", "acc_harbor", "Paul Greene", "Director of Claims", "Claims", "paul.greene@harbor.example", "+91 98111 20005", "Mumbai", "Champion", "opted_in", 1],
     ];
     for (const [id, account, name, title, department, email, phone, location, role, consent, primary] of contacts) {
-      run(
+      await run(
         `insert into contacts (id, tenant_id, account_id, name, title, department, email, phone, location, buying_role, channel, consent, is_primary, owner_id, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Email', ?, ?, ?, ?, ?, 1)`,
         id,
@@ -166,7 +168,7 @@ export function seedIfEmpty(db: DatabaseSync) {
         iso(-90),
         now,
       );
-      run(`insert into contact_accounts (contact_id, account_id) values (?, ?)`, id, account);
+      await run(`insert into contact_accounts (contact_id, account_id) values (?, ?)`, id, account);
     }
 
     const leads: [string, string, string, string, string, string, string, string, string, number, string, string][] = [
@@ -177,7 +179,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["ld_kite", "Meera Nair", "Kite Retail", "Head of Stores", "meera.nair@kite.example", "+91 98111 20004", "Partner", "Converted", LEAH, 70, '["Converted to account, contact, and opportunity"]', "Converted after a partner introduction."],
     ];
     for (const [id, name, company, title, email, phone, source, status, owner, score, reasons, notes] of leads) {
-      run(
+      await run(
         `insert into leads (id, tenant_id, name, first_name, last_name, company, title, email, phone, source, status, owner_id, score, score_reasons, score_updated_at, notes, account_id, contact_id, opportunity_id, converted_at, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         id,
@@ -215,7 +217,7 @@ export function seedIfEmpty(db: DatabaseSync) {
     ];
     for (const [id, name, account, contact, owner, stage, amount, close, line, status, source, lost] of opps) {
       const probability = stage === "stg_prop" ? 50 : stage === "stg_disc" ? 25 : stage === "stg_neg" ? 75 : stage === "stg_qual" ? 10 : stage === "stg_won" ? 100 : 0;
-      run(
+      await run(
         `insert into opportunities (id, tenant_id, name, account_id, contact_id, owner_id, source, pipeline_id, stage_id, amount, currency, probability, close_date, service_line, status, lost_reason, closed_at, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, 'pip_services', ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         id,
@@ -236,7 +238,7 @@ export function seedIfEmpty(db: DatabaseSync) {
         iso(-40),
         now,
       );
-      run(
+      await run(
         `insert into stage_history (id, tenant_id, opportunity_id, from_stage, to_stage, actor_id, created_at)
          values (?, ?, ?, 'Qualification', ?, ?, ?)`,
         `hist_${id}`,
@@ -257,7 +259,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["act_note", "note", "Proposal assumptions for Meridian", "Phase 1 is core customer onboarding. Data migration is a separate option.", "completed", "Normal", iso(-2), LEAH, "opportunity", "opp_meridian"],
     ];
     for (const [id, type, subject, body, status, priority, due, owner, relatedType, relatedId] of activities) {
-      run(
+      await run(
         `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         id,
@@ -277,22 +279,22 @@ export function seedIfEmpty(db: DatabaseSync) {
       );
     }
 
-    run(
+    await run(
       `insert into requirements (id, tenant_id, account_id, title, skills, experience, location, work_mode, employment_type, rate_min, rate_max, currency, positions, priority, owner_id, status, start_date, target_date, description, must_have, nice_to_have, hiring_manager, created_at, updated_at, version)
        values ('req_java', ?, 'acc_lumen', 'Senior Java engineer', 'Java, Spring, PostgreSQL', '7+ years', 'Bengaluru', 'Hybrid', 'Contract', 1800, 2400, 'INR', 2, 'High', ?, 'Sourcing', ?, ?, 'Build the patient-portal service layer.', 'Java, Spring Boot, healthcare domain exposure', 'Kafka', 'Farah Iqbal', ?, ?, 1)`,
       TENANT, ROHAN, iso(14), iso(21), iso(-4), now,
     );
-    run(
+    await run(
       `insert into requirements (id, tenant_id, account_id, title, skills, experience, location, work_mode, employment_type, rate_min, rate_max, currency, positions, priority, owner_id, status, start_date, target_date, description, must_have, hiring_manager, created_at, updated_at, version)
        values ('req_snow', ?, 'acc_meridian', 'ServiceNow consultant', 'ServiceNow, ITSM, CMDB', '8+ years', 'Mumbai', 'Hybrid', 'Contract', 2500, 3200, 'INR', 1, 'High', ?, 'Interviewing', ?, ?, 'Stabilize ITSM before the core-banking program.', 'ServiceNow ITSM', 'Helen Cho', ?, ?, 1)`,
       TENANT, ROHAN, iso(7), iso(18), iso(-9), now,
     );
-    run(
+    await run(
       `insert into requirements (id, tenant_id, account_id, title, skills, experience, location, work_mode, employment_type, rate_min, rate_max, currency, positions, priority, owner_id, status, target_date, description, must_have, hiring_manager, created_at, updated_at, version)
        values ('req_data', ?, 'acc_orbit', 'Data engineer', 'Python, dbt, Snowflake', '5+ years', 'Pune', 'Remote', 'Contract', 2000, 2600, 'INR', 1, 'Normal', ?, 'Submitted', ?, 'Warehouse and control-tower data model.', 'Python, SQL, dbt', 'Chris Adeyemi', ?, ?, 1)`,
       TENANT, ROHAN, iso(20), iso(-6), now,
     );
-    run(
+    await run(
       `insert into requirements (id, tenant_id, account_id, title, skills, experience, location, work_mode, employment_type, rate_min, rate_max, currency, positions, priority, owner_id, status, start_date, description, hiring_manager, created_at, updated_at, version)
        values ('req_desk', ?, 'acc_harbor', 'Service desk analyst', 'ITIL, ServiceNow', '4+ years', 'Mumbai', 'On-site', 'Contract', 900, 1300, 'INR', 1, 'Normal', ?, 'Filled', ?, 'Claims service desk coverage.', 'Paul Greene', ?, ?, 1)`,
       TENANT, ROHAN, iso(-20), iso(-30), now,
@@ -306,7 +308,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       ["can_imran", "Imran Qureshi", "imran.qureshi@example.com", "+91 99000 30005", "ITIL, ServiceNow", 7, "Mumbai", "Placed", 850, "Referral", "On assignment at Harbor Insurance."],
     ];
     for (const [id, name, email, phone, skills, years, location, availability, rate, source, summary] of candidates) {
-      run(
+      await run(
         `insert into candidates (id, tenant_id, name, email, phone, skills, experience_years, location, work_auth, availability, rate_expectation, currency, source, status, summary, consent, owner_id, parse_status, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, 'India — work authorized', ?, ?, 'INR', ?, ?, ?, 'granted', ?, 'none', ?, ?, 1)`,
         id,
@@ -328,84 +330,84 @@ export function seedIfEmpty(db: DatabaseSync) {
       );
     }
 
-    run(
+    await run(
       `insert into submissions (id, tenant_id, candidate_id, requirement_id, recruiter_id, proposed_rate, currency, status, notes, created_at, updated_at, version)
        values ('sub_aisha', ?, 'can_aisha', 'req_java', ?, 2200, 'INR', 'Submitted', 'Profile matches the must-have Java stack.', ?, ?, 1)`,
       TENANT, ROHAN, iso(-2), now,
     );
-    run(
+    await run(
       `insert into submissions (id, tenant_id, candidate_id, requirement_id, recruiter_id, proposed_rate, currency, status, notes, created_at, updated_at, version)
        values ('sub_vikram', ?, 'can_vikram', 'req_snow', ?, 3000, 'INR', 'Interview', 'Client asked for a second round.', ?, ?, 1)`,
       TENANT, ROHAN, iso(-6), now,
     );
-    run(
+    await run(
       `insert into submissions (id, tenant_id, candidate_id, requirement_id, recruiter_id, proposed_rate, currency, status, notes, created_at, updated_at, version)
        values ('sub_elena', ?, 'can_elena', 'req_data', ?, 2400, 'INR', 'Client Review', 'Submitted with a short case study.', ?, ?, 1)`,
       TENANT, ROHAN, iso(-1), now,
     );
-    run(
+    await run(
       `insert into submissions (id, tenant_id, candidate_id, requirement_id, recruiter_id, proposed_rate, currency, status, notes, created_at, updated_at, version)
        values ('sub_imran', ?, 'can_imran', 'req_desk', ?, 1100, 'INR', 'Selected', 'Selected for the Harbor desk.', ?, ?, 1)`,
       TENANT, ROHAN, iso(-25), now,
     );
 
-    run(
+    await run(
       `insert into interviews (id, tenant_id, submission_id, round_name, scheduled_at, mode, participants, feedback, outcome, created_at)
        values ('int_v1', ?, 'sub_vikram', 'Round 1 — ITSM depth', ?, 'Video', 'Helen Cho, Rohan Iyer', 'Strong CMDB examples. Client wants a commercial round.', 'Advance', ?)`,
       TENANT, iso(-3), iso(-3),
     );
-    run(
+    await run(
       `insert into interviews (id, tenant_id, submission_id, round_name, scheduled_at, mode, participants, outcome, created_at)
        values ('int_v2', ?, 'sub_vikram', 'Round 2 — commercial fit', ?, 'Video', 'Helen Cho, Nora Khan', 'Scheduled', ?)`,
       TENANT, iso(3), now,
     );
 
-    run(
+    await run(
       `insert into placements (id, tenant_id, submission_id, account_id, candidate_id, requirement_id, role, start_date, end_date, bill_rate, pay_rate, currency, owner_id, status, notes, renewal_date, created_at, updated_at, version)
        values ('plc_imran', ?, 'sub_imran', 'acc_harbor', 'can_imran', 'req_desk', 'Service desk analyst', ?, ?, 1100, 850, 'INR', ?, 'Active', 'Extend if claims volume stays above plan.', ?, ?, ?, 1)`,
       TENANT, iso(-20), iso(160), MAYA, iso(25), iso(-20), now,
     );
 
-    run(
+    await run(
       `insert into proposals (id, tenant_id, opportunity_id, account_id, name, status, currency, valid_until, discount_pct, tax_pct, owner_id, version_no, notes, created_at, updated_at, version)
        values ('prop_meridian', ?, 'opp_meridian', 'acc_meridian', 'Meridian phase-1 proposal', 'Internal Review', 'INR', ?, 15, 18, ?, 2, 'Discount is above the 10% approval threshold.', ?, ?, 1)`,
       TENANT, iso(21), LEAH, iso(-2), now,
     );
-    run(
+    await run(
       `insert into proposal_items (id, proposal_id, description, quantity, rate, position) values
        ('pi_1', 'prop_meridian', 'Discovery and solution design', 1, 600000, 1),
        ('pi_2', 'prop_meridian', 'Core onboarding build', 1, 4200000, 2)`,
     );
 
-    run(
+    await run(
       `insert into contracts (id, tenant_id, account_id, name, status, start_date, end_date, value, currency, owner_id, renewal_lead_days, notes, created_at, updated_at, version)
        values ('ctr_harbor', ?, 'acc_harbor', 'Harbor claims services agreement', 'Active', ?, ?, 3500000, 'INR', ?, 30, 'Renewal conversation due with Paul Greene.', ?, ?, 1)`,
       TENANT, iso(-200), iso(25), ARUN, iso(-200), now,
     );
 
-    run(
+    await run(
       `insert into cases (id, tenant_id, account_id, contact_id, subject, description, category, priority, owner_id, status, sla_due_at, created_at, updated_at, version)
        values ('case_lumen', ?, 'acc_lumen', 'con_farah', 'Portal test-login failing for clinicians', 'Clinicians on the pilot list cannot complete MFA enrollment.', 'Access', 'High', ?, 'In Progress', ?, ?, ?, 1)`,
       TENANT, MAYA, iso(1), iso(-1), now,
     );
-    run(
+    await run(
       `insert into case_notes (id, case_id, author_id, body, visibility, created_at)
        values ('cn_1', 'case_lumen', ?, 'Identity provider group mapping is the likely cause. Customer-visible update drafted, not sent.', 'internal', ?)`,
       MAYA, now,
     );
 
-    run(
+    await run(
       `insert into campaigns (id, tenant_id, name, objective, type, owner_id, start_date, end_date, budget, status, attribution, created_at, updated_at, version)
        values ('camp_q4', ?, 'Q4 banking IT outreach', 'Book discovery meetings with bank technology leaders.', 'Email', ?, ?, ?, 250000, 'Active', 'First touch', ?, ?, 1)`,
       TENANT, LEAH, iso(-10), iso(20), iso(-10), now,
     );
-    run(
+    await run(
       `insert into campaign_members (id, campaign_id, contact_id, status) values
        ('cm_1', 'camp_q4', 'con_helen', 'Ready'),
        ('cm_2', 'camp_q4', 'con_chris', 'Suppressed')`,
     );
 
-    run(
+    await run(
       `insert into workflow_rules (id, tenant_id, name, trigger, condition_json, action_type, action_json, active, created_at)
        values ('rule_proposal', ?, 'Follow up when a deal reaches Proposal', 'opportunity.stage', ?, 'create_task', ?, 1, ?)`,
       TENANT,
@@ -414,7 +416,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       now,
     );
 
-    run(
+    await run(
       `insert into notifications (id, tenant_id, user_id, title, body, href, created_at) values
        ('ntf_1', ?, ?, 'Task overdue', 'Call Anika Rao about the campaign site.', '/activities?view=overdue', ?),
        ('ntf_2', ?, ?, 'Interview scheduled', 'Vikram Desai, round 2 with Meridian Bank.', '/submissions/sub_vikram', ?),
@@ -424,7 +426,7 @@ export function seedIfEmpty(db: DatabaseSync) {
       TENANT, ARUN, now,
     );
 
-    run(
+    await run(
       `insert into audit_events (id, tenant_id, actor_id, action, record_type, record_id, summary, created_at) values
        ('aud_1', ?, ?, 'convert', 'lead', 'ld_kite', 'Converted Kite Retail lead into account, contact, and opportunity.', ?),
        ('aud_2', ?, ?, 'stage', 'opportunity', 'opp_meridian', 'Moved Core banking modernization to Proposal.', ?),
@@ -434,9 +436,5 @@ export function seedIfEmpty(db: DatabaseSync) {
       TENANT, MAYA, iso(-20),
     );
 
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }

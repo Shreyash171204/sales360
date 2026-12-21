@@ -15,7 +15,7 @@ export default async function CandidatesPage({ searchParams }: { searchParams: P
   const user = await getCurrentUser();
   if (!canAccess(user.role, "candidates")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listCandidates(user, { q: q(sp.q), status: q(sp.status) });
+  const rows = await listCandidates(user, { q: q(sp.q), status: q(sp.status) });
   const rates = canSeeCandidateRates(user.role);
   return (
     <div className="stack">

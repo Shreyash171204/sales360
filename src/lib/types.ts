@@ -1,12 +1,10 @@
 export const ROLES = [
-  "owner",
+  "super_admin",
   "admin",
   "manager",
-  "bdm",
-  "recruiter",
-  "delivery",
-  "finance",
-  "auditor",
+  "sales_executive",
+  "support",
+  "viewer",
 ] as const;
 
 export type Role = (typeof ROLES)[number];

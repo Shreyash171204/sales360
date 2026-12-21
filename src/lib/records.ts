@@ -17,7 +17,7 @@ export function token() {
   return randomBytes(24).toString("hex");
 }
 
-export function audit(input: {
+export async function audit(input: {
   tenantId: string;
   actorId?: string | null;
   action: string;
@@ -25,7 +25,7 @@ export function audit(input: {
   recordId?: string | null;
   summary: string;
 }) {
-  run(
+  await run(
     `insert into audit_events (id, tenant_id, actor_id, action, record_type, record_id, summary, created_at)
      values (?, ?, ?, ?, ?, ?, ?, ?)`,
     nid("aud"),
@@ -39,14 +39,14 @@ export function audit(input: {
   );
 }
 
-export function notify(input: {
+export async function notify(input: {
   tenantId: string;
   userId: string;
   title: string;
   body?: string | null;
   href?: string | null;
 }) {
-  run(
+  await run(
     `insert into notifications (id, tenant_id, user_id, title, body, href, created_at)
      values (?, ?, ?, ?, ?, ?, ?)`,
     nid("ntf"),

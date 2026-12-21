@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { COLORS, Donut, LineChart } from "@/components/charts";
 import { getCurrentUser } from "@/lib/auth";
+import { RANGE_COOKIE, resolveRange } from "@/lib/date-range";
 import { compactMoney, formatWhen, money } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { dashboard } from "@/lib/queries";
@@ -24,12 +26,13 @@ function Trend({ value }: { value: number | null }) {
 export default async function DashboardPage() {
   await connection();
   const user = await getCurrentUser();
-  const data = dashboard(user);
+  const range = resolveRange((await cookies()).get(RANGE_COOKIE)?.value, new Date(), user.timezone);
+  const data = await dashboard(user, range);
   const sales = canAccess(user.role, "opportunities") || canAccess(user.role, "leads");
-  const slices = [
-    ...data.stageBars.map((bar, index) => ({ name: bar.name, count: bar.count, color: COLORS[index % COLORS.length] })),
-    data.wonCount ? { name: "Closed Won", count: data.wonCount, color: "#22c55e" } : null,
-  ].filter((slice): slice is { name: string; count: number; color: string } => Boolean(slice && slice.count > 0));
+  const slices = data.stageBars
+    .map((bar, index) => ({ name: bar.name, count: bar.count, color: COLORS[index % COLORS.length] }))
+    .filter((slice) => slice.count > 0);
+  const openPipelineTotal = slices.reduce((sum, slice) => sum + slice.count, 0);
   const insights = [
     ...data.hotLeads.map((lead) => `${lead.name || lead.company} scores ${lead.score} and is ready for a qualification call.`),
     ...data.closing.map((opp) => `${opp.name} closes ${opp.closeDate?.slice(0, 10)}. Amount ${money(opp.amount, opp.currency)}.`),
@@ -96,7 +99,7 @@ export default async function DashboardPage() {
         </article>
         <article className="card">
           <div className="card-head"><h2>Opportunity pipeline</h2></div>
-          {slices.length ? <Donut slices={slices} center={String(data.openOpps)} caption="Opportunities" /> : <p className="muted">No open opportunities in your scope.</p>}
+          {slices.length ? <Donut slices={slices} center={String(openPipelineTotal)} caption="Open opportunities" /> : <p className="muted">No open opportunities in your scope.</p>}
         </article>
       </section>
       <section className="grid two">

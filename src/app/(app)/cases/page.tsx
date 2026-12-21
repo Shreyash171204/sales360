@@ -13,7 +13,7 @@ export const instant = false;
 export default async function CasesPage() {
   const user = await getCurrentUser();
   if (!canAccess(user.role, "cases")) redirect("/dashboard?notice=You do not have access to that area");
-  const rows = listCases(user, {});
+  const rows = await listCases(user, {});
   return (
     <div className="stack">
       <PageHeader eyebrow="Support" title="Cases" />
@@ -23,9 +23,9 @@ export default async function CasesPage() {
           submitLabel="Log case"
           fields={[
             { name: "subject", label: "Subject", required: true },
-            { name: "accountId", label: "Account", type: "select", required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "accountId", label: "Account", type: "select", required: true, options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "priority", label: "Priority", type: "select", defaultValue: "Normal", options: ["Low", "Normal", "High"].map((item) => ({ value: item, label: item })) },
-            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: usersInTenant(user.tenantId).map((person) => ({ value: person.id, label: person.name })) },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "description", label: "Description", type: "textarea", wide: true, required: true },
           ]}
         />

@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { all } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canExport } from "@/lib/permissions";
+import { canExport, limitsOwnSales } from "@/lib/permissions";
 
 export async function GET() {
   const user = await getCurrentUser();
   if (!canExport(user.role)) return new NextResponse("Export is not allowed for this role.", { status: 403 });
-  const owner = user.role === "bdm" ? "and o.owner_id = ?" : "";
-  const params = user.role === "bdm" ? [user.tenantId, user.id] : [user.tenantId];
-  const rows = all<{ name: string; account: string; stage: string; amount: number; currency: string; status: string }>(
+  const owner = limitsOwnSales(user) ? "and o.owner_id = ?" : "";
+  const params = limitsOwnSales(user) ? [user.tenantId, user.id] : [user.tenantId];
+  const rows = await all<{ name: string; account: string; stage: string; amount: number; currency: string; status: string }>(
     `select o.name, a.name as account, s.name as stage, o.amount, o.currency, o.status
      from opportunities o
      left join accounts a on a.id = o.account_id

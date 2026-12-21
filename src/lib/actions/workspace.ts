@@ -3,13 +3,14 @@
 import { redirect } from "next/navigation";
 import { run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
+import { canManageTenant } from "@/lib/permissions";
 import { audit, nid, nowIso } from "@/lib/records";
 import type { ActionState } from "@/lib/types";
 import { text } from "@/lib/validate";
 
 export async function markAllRead() {
   const user = await getCurrentUser();
-  run(
+  await run(
     `update notifications set read_at = ? where tenant_id = ? and user_id = ? and read_at is null`,
     nowIso(),
     user.tenantId,
@@ -20,13 +21,13 @@ export async function markAllRead() {
 
 export async function updateWorkspace(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") return { error: "You do not have access to workspace settings." };
+  if (!canManageTenant(user.role)) return { error: "You do not have access to workspace settings." };
   const name = text(formData.get("name"));
   const timezone = text(formData.get("timezone"));
   const currency = text(formData.get("currency"));
   if (!name || !timezone || !currency) return { error: "Name, timezone, and currency are required." };
   const discount = Number(text(formData.get("approvalDiscountPct")) || "10");
-  run(
+  await run(
     `update tenants set name = ?, legal_name = ?, industry = ?, website = ?, country = ?, timezone = ?, currency = ?, profile = ?, mfa_required = ?, approval_discount_pct = ? where id = ?`,
     name,
     text(formData.get("legalName")) || name,
@@ -40,13 +41,13 @@ export async function updateWorkspace(_prev: ActionState, formData: FormData): P
     Number.isFinite(discount) ? discount : 10,
     user.tenantId,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "settings", recordType: "tenant", recordId: user.tenantId, summary: "Updated workspace settings." });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "settings", recordType: "tenant", recordId: user.tenantId, summary: "Updated workspace settings." });
   redirect("/admin?notice=Settings saved");
 }
 
 export async function updatePicklist(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") return { error: "You do not have access to workspace settings." };
+  if (!canManageTenant(user.role)) return { error: "You do not have access to workspace settings." };
   const key = text(formData.get("key"));
   const allowed = ["lead_sources", "industries", "lost_reasons", "service_lines", "account_types"];
   if (!allowed.includes(key)) return { error: "That list cannot be edited." };
@@ -55,25 +56,29 @@ export async function updatePicklist(_prev: ActionState, formData: FormData): Pr
     .map((item) => item.trim())
     .filter(Boolean);
   if (!values.length) return { error: "Keep at least one value. Referenced values are deactivated by removal from new choices only after you confirm they are unused." };
-  run(
+  await run(
     `insert into settings (tenant_id, key, value) values (?, ?, ?)
      on conflict(tenant_id, key) do update set value = excluded.value`,
     user.tenantId,
     key,
     JSON.stringify(values),
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "settings", recordType: "settings", recordId: key, summary: `Updated ${key}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "settings", recordType: "settings", recordId: key, summary: `Updated ${key}.` });
   redirect("/admin?notice=List updated");
 }
 
 export async function saveRule(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") return { error: "You do not have access to workflow rules." };
+  if (!canManageTenant(user.role)) return { error: "You do not have access to workflow rules." };
   const name = text(formData.get("name"));
   const toStage = text(formData.get("toStage"));
   const subject = text(formData.get("subject"));
-  if (!name || !toStage || !subject) return { error: "Name, stage, and task subject are required." };
-  run(
+  const fieldErrors: Record<string, string> = {};
+  if (!name) fieldErrors.name = "Name is required.";
+  if (!toStage) fieldErrors.toStage = "Select a stage.";
+  if (!subject) fieldErrors.subject = "Task to create is required.";
+  if (Object.keys(fieldErrors).length) return { fieldErrors };
+  await run(
     `insert into workflow_rules (id, tenant_id, name, trigger, condition_json, action_type, action_json, active, created_at)
      values (?, ?, ?, 'opportunity.stage', ?, 'create_task', ?, 0, ?)`,
     nid("rule"),
@@ -83,17 +88,17 @@ export async function saveRule(_prev: ActionState, formData: FormData): Promise<
     JSON.stringify({ subject, dueInDays: 2 }),
     nowIso(),
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "workflow", recordType: "workflow", recordId: name, summary: `Saved inactive rule ${name}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "workflow", recordType: "workflow", recordId: name, summary: `Saved inactive rule ${name}.` });
   redirect("/admin/workflows?notice=Rule saved. It stays inactive until you turn it on.");
 }
 
 export async function setRuleActive(formData: FormData) {
   const user = await getCurrentUser();
-  if (user.role !== "owner" && user.role !== "admin") redirect("/dashboard");
+  if (!canManageTenant(user.role)) redirect("/dashboard");
   const id = text(formData.get("id"));
   const active = text(formData.get("active")) === "1" ? 1 : 0;
-  run(`update workflow_rules set active = ? where id = ? and tenant_id = ?`, active, id, user.tenantId);
-  audit({
+  await run(`update workflow_rules set active = ? where id = ? and tenant_id = ?`, active, id, user.tenantId);
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "workflow",

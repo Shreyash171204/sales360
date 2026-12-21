@@ -15,10 +15,10 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   const user = await getCurrentUser();
   if (!canAccess(user.role, "accounts")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const data = listAccounts(user, { q: q(sp.q), status: q(sp.status) });
-  const types = settingList(user.tenantId, "account_types", []);
-  const industries = settingList(user.tenantId, "industries", []);
-  const regions = settingList(user.tenantId, "regions", [
+  const data = await listAccounts(user, { q: q(sp.q), status: q(sp.status) });
+  const types = await settingList(user.tenantId, "account_types", ["Prospect", "Customer", "Partner"]);
+  const industries = await settingList(user.tenantId, "industries", []);
+  const regions = await settingList(user.tenantId, "regions", [
   "North",
   "South",
   "East",
@@ -46,7 +46,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           submitLabel="Create account"
           fields={[
                         { name: "name", label: "Account name", required: true },
-            { name: "type", label: "Type", type: "select", options: types.map((item) => ({ value: item, label: item })) },
+            { name: "type", label: "Type", type: "select", required: true, options: types.map((item) => ({ value: item, label: item })) },
             { name: "industry", label: "Industry", type: "select", options: industries.map((item) => ({ value: item, label: item })) },
             { name: "website", label: "Website" },
             { name: "linkedinUrl", label: "LinkedIn URL" },
@@ -62,8 +62,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
               defaultValue: "New",
               options: ["New", "Prospecting", "Qualification", "Negotiation", "Closed Won", "Closed Lost"].map((item) => ({ value: item, label: item })),
             },
-            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: usersInTenant(user.tenantId).map((person) => ({ value: person.id, label: person.name })) },
-            { name: "parentId", label: "Parent account", type: "select", options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: user.id, options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
+            { name: "parentId", label: "Parent account", type: "select", options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
           ]}
         />
       ) : null}
