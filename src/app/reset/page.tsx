@@ -9,6 +9,7 @@ export default function ResetPage() {
       <div className="auth-card">
         <h1>Choose a new password</h1>
         <EntityForm
+          confirm={false}
           action={resetPassword}
           submitLabel="Update password"
           fields={[

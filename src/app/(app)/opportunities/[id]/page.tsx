@@ -21,12 +21,12 @@ export default async function OpportunityDetail({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "opportunities")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getOpportunity(user, id);
+  const data = await getOpportunity(user, id);
   if (!data) notFound();
   const opp = data.opportunity;
   const sp = await searchParams;
-  const history = timeline(user, "opportunity", id);
-  const stages = stagesFor(user.tenantId);
+  const history = await timeline(user, "opportunity", id);
+  const stages = await stagesFor(user.tenantId);
   return (
     <div className="stack">
       <PageHeader
@@ -48,15 +48,15 @@ export default async function OpportunityDetail({
           hidden={{ id, version: String(opp.version) }}
           fields={[
             { name: "name", label: "Name", defaultValue: String(opp.name) },
-            { name: "accountId", label: "Account", type: "select", defaultValue: String(opp.accountId), options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "accountId", label: "Account", type: "select", defaultValue: String(opp.accountId), options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "customerType", label: "Customer Type", type: "select", required: true, defaultValue: String(opp.customerType ?? "new"), options: [ { value: "new", label: "New Customer" }, { value: "existing", label: "Existing Customer" },],},
-            { name: "ownerId", label: "Owner", type: "select", defaultValue: String(opp.ownerId ?? ""), options: usersInTenant(user.tenantId).map((person) => ({ value: person.id, label: person.name })) },
+            { name: "ownerId", label: "Owner", type: "select", defaultValue: String(opp.ownerId ?? ""), options: (await usersInTenant(user.tenantId)).map((person) => ({ value: person.id, label: person.name })) },
             { name: "stageId", label: "Stage", type: "select", defaultValue: String(opp.stageId), options: stages.map((stage) => ({ value: stage.id, label: stage.name })) },
             { name: "amount", label: "Amount", type: "number", defaultValue: String(opp.amount) },
             { name: "currency", label: "Currency", defaultValue: String(opp.currency) },
             { name: "closeDate", label: "Expected close", type: "date", defaultValue: String(opp.closeDate ?? "").slice(0, 10) },
-            { name: "serviceLine", label: "Service line", type: "select", defaultValue: String(opp.serviceLine ?? ""), options: settingList(user.tenantId, "service_lines", []).map((item) => ({ value: item, label: item })) },
-            { name: "lostReason", label: "Lost reason", type: "select", defaultValue: String(opp.lostReason ?? ""), options: settingList(user.tenantId, "lost_reasons", []).map((item) => ({ value: item, label: item })) },
+            { name: "serviceLine", label: "Service line", type: "select", defaultValue: String(opp.serviceLine ?? ""), options: (await settingList(user.tenantId, "service_lines", [])).map((item) => ({ value: item, label: item })) },
+            { name: "lostReason", label: "Lost reason", type: "select", defaultValue: String(opp.lostReason ?? ""), options: (await settingList(user.tenantId, "lost_reasons", [])).map((item) => ({ value: item, label: item })) },
             { name: "competitors", label: "Competitors", defaultValue: String(opp.competitors ?? ""), wide: true },
           ]}
         />

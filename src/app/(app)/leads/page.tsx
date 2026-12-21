@@ -2,11 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { Notice, PageHeader, Pill } from "@/components/ui";
+import { normalizeLeadStatus } from "@/lib/access-policy";
 import { saveLead } from "@/lib/actions/crm";
 import { getCurrentUser } from "@/lib/auth";
 import { formatDate, initials } from "@/lib/format";
-import { canAccess, canWrite } from "@/lib/permissions";
-import { leadStatusCounts, listLeads, settingList, usersInTenant } from "@/lib/queries";
+import { canAccess, canWrite, limitsOwnSales } from "@/lib/permissions";
+import { leadStatusCounts, listLeads, settingList, usersForPicker } from "@/lib/queries";
 import { q } from "@/lib/search";
 
 export const instant = false;
@@ -19,11 +20,14 @@ export default async function LeadsPage({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "leads")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const status = q(sp.status);
-  const data = listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) });
-  const sources = settingList(user.tenantId, "lead_sources", []);
-  const people = usersInTenant(user.tenantId);
-  const counts = leadStatusCounts(user);
+  const requested = q(sp.status);
+  const status = normalizeLeadStatus(requested).ok ? requested : undefined;
+  const [data, sources, counts] = await Promise.all([
+    listLeads(user, { q: q(sp.q), status, sort: q(sp.sort), page: Number(q(sp.page) || 1) }),
+    settingList(user.tenantId, "lead_sources", []),
+    leadStatusCounts(user),
+  ]);
+  const people = limitsOwnSales(user) ? [{ id: user.id, name: user.name }] : await usersForPicker(user.tenantId);
   const countOf = (name: string) => Number(counts.find((row) => row.status === name)?.count ?? 0);
   const total = counts.reduce((sum, row) => sum + Number(row.count), 0);
   const chips = [
@@ -50,7 +54,7 @@ export default async function LeadsPage({
             <option value="score">Score</option>
             <option value="name">Name</option>
           </select>
-          <button className="btn-ghost">Filter</button>
+          <button className="btn-primary">Filter</button>
         </form>
       </div>
       <nav className="chips">
@@ -89,14 +93,14 @@ export default async function LeadsPage({
         <table>
           <thead>
             <tr>
-              {["Lead", "Company", "Email", "Status", "Score", "Owner", "Created"].map((column) => (
+              {["Lead", "Company", "Email", "Status", "Score", "Owner", "Created", "Actions"].map((column) => (
                 <th key={column}>{column}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {data.rows.length === 0 ? (
-              <tr><td colSpan={7}>No leads match this view.</td></tr>
+              <tr><td colSpan={8}>No leads match this view.</td></tr>
             ) : (
               data.rows.map((row) => {
                 const lead = row as Record<string, string | number | null>;
@@ -111,6 +115,9 @@ export default async function LeadsPage({
                     <td className="score">{lead.score}</td>
                     <td><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><span className="avatar sm">{owner === "—" ? "?" : initials(owner)}</span>{owner}</span></td>
                     <td>{formatDate(String(lead.createdAt ?? ""), user.timezone)}</td>
+                    <td>
+                      {canWrite(user.role, "leads") ? <Link className="btn-ghost" href={`/leads/${lead.id}?edit=1`}>Edit</Link> : "—"}
+                    </td>
                   </tr>
                 );
               })

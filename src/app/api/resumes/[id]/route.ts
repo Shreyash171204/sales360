@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   const { id } = await context.params;
-  const row = one<{ resumePath: string | null; resumeName: string | null; tenantId: string }>(
+  const row = await one<{ resumePath: string | null; resumeName: string | null; tenantId: string }>(
     `select resume_path, resume_name, tenant_id from candidates where id = ?`,
     id,
   );

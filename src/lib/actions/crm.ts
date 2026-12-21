@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { one, run, transaction } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWrite } from "@/lib/permissions";
+import { canWrite, limitsOwnSales } from "@/lib/permissions";
+import { leadOwnerFor } from "@/lib/access-policy";
 import { findDuplicateLead, getLead, settingList } from "@/lib/queries";
 import { audit, changed, nid, notify, nowIso } from "@/lib/records";
 import { scoreLead } from "@/lib/score";
@@ -36,7 +37,7 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   const source = text(formData.get("source"));
   const status = text(formData.get("status")) || "New";
   const title = text(formData.get("title"));
-  const ownerId = text(formData.get("ownerId")) || user.id;
+  const ownerId = leadOwnerFor(user.role, text(formData.get("ownerId")), user.id);
   const notes = text(formData.get("notes"));
   const fields: Record<string, string> = {};
   if (!firstName) fieldError(fields, "firstName", "Enter a first name.");
@@ -45,22 +46,22 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   if (email && !isEmail(email)) fieldError(fields, "email", "Enter a valid email address.");
   if (phone && !isPhone(phone)) fieldError(fields, "phone", "Enter a valid mobile number.");
   if (linkedinUrl && !isWebsite(linkedinUrl)) fieldError(fields, "linkedinUrl", "Enter a valid LinkedIn URL.");
-  const sources = settingList(user.tenantId, "lead_sources", []);
+  const sources = await settingList(user.tenantId, "lead_sources", []);
   const statuses = ["New", "Working", "Qualified", "Unqualified", "Archived"];
   if (source && !sources.includes(source)) fieldError(fields, "source", "Choose a configured source.");
-  if (!statuses.includes(status)) fieldError(fields, "status", "Choose a valid status.");
-  const owner = one(`select id from users where id = ? and tenant_id = ? and status = 'active'`, ownerId, user.tenantId);
+  if (!statuses.includes(status) && status !== "Converted") fieldError(fields, "status", "Choose a valid status.");
+  const owner = await one(`select id from users where id = ? and tenant_id = ? and status = 'active'`, ownerId, user.tenantId);
   if (!owner) fieldError(fields, "ownerId", "Choose an owner in this workspace.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
 
-  const duplicate = findDuplicateLead(user.tenantId, email, phone, id || undefined);
+  const duplicate = await findDuplicateLead(user.tenantId, email, phone, id || undefined);
   if (duplicate && text(formData.get("confirmDuplicate")) !== "yes") {
     return {
       warning: `Possible duplicate of ${duplicate.name || "an existing lead"}${duplicate.company ? ` at ${duplicate.company}` : ""}.`,
       duplicateId: duplicate.id,
     };
   }
-  const last = one<{ dueAt: string | null }>(
+  const last = await one<{ dueAt: string | null }>(
     `select max(created_at) as dueAt from activities where tenant_id = ? and related_type = 'lead' and related_id = ?`,
     user.tenantId,
     id || "",
@@ -68,10 +69,12 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
   const scored = scoreLead({ email, phone, company, title, status, source, daysSinceActivity: daysSince(last?.dueAt) });
   const now = nowIso();
   if (id) {
-    const existing = getLead(user, id);
-    if (!existing || existing.status === "Converted") return { error: "That lead is not available to edit." };
+    const existing = await getLead(user, id);
+    if (!existing) return { error: "That lead is not available to edit." };
+    if (existing.status === "Converted" && status !== "Converted") return { error: "A converted lead stays converted." };
+    if (existing.status !== "Converted" && status === "Converted") return { error: "Use Convert to turn this lead into an account." };
     const ok = changed(
-      run(
+      await run(
         `update leads set name = ?, first_name = ?, last_name = ?, company = ?, title = ?, email = ?, phone = ?, linkedin_url = ?, city = ?, state = ?, country = ?, source = ?, status = ?, owner_id = ?, notes = ?, score = ?, score_reasons = ?, score_updated_at = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         name || null,
@@ -99,12 +102,12 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
       ),
     );
     if (!ok) return { error: CONFLICT };
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "lead", recordId: id, summary: `Updated lead ${name || company}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "lead", recordId: id, summary: `Updated lead ${name || company}.` });
     revalidatePath("/leads");
     redirect(`/leads/${id}?notice=Lead saved`);
   }
   const leadId = nid("ld");
-  run(
+  await run(
     `insert into leads (id, tenant_id, name, first_name, last_name, company, title, email, phone, linkedin_url, city, state, country, source, status, owner_id, score, score_reasons, score_updated_at, notes, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     leadId,
@@ -130,9 +133,9 @@ export async function saveLead(_prev: ActionState, formData: FormData): Promise<
     now,
     now,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "lead", recordId: leadId, summary: `Created lead ${name || company}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "lead", recordId: leadId, summary: `Created lead ${name || company}.` });
   if (ownerId !== user.id) {
-    notify({ tenantId: user.tenantId, userId: ownerId, title: "Lead assigned", body: name || company, href: `/leads/${leadId}` });
+    await notify({ tenantId: user.tenantId, userId: ownerId, title: "Lead assigned", body: name || company, href: `/leads/${leadId}` });
   }
   revalidatePath("/leads");
   redirect(`/leads/${leadId}?notice=Lead created`);
@@ -142,7 +145,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
   const user = await getCurrentUser();
   if (!canWrite(user.role, "leads")) return { error: "You do not have access to convert leads." };
   const id = text(formData.get("id"));
-  const lead = getLead(user, id);
+  const lead = await getLead(user, id);
   if (!lead) return { error: "That lead is not available." };
   if (lead.convertedAt) return { error: "This lead is already converted." };
   const fields: Record<string, string> = {};
@@ -158,7 +161,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
   const existingAccount = text(formData.get("accountId"));
   const accountName = text(formData.get("accountName")) || String(lead.company ?? "");
   if (mode === "existing") {
-    const account = one(`select id from accounts where id = ? and tenant_id = ?`, existingAccount, user.tenantId);
+    const account = await one(`select id from accounts where id = ? and tenant_id = ?`, existingAccount, user.tenantId);
     if (!account) fieldError(fields, "accountId", "Choose an account in this workspace.");
   } else if (!accountName) {
     fieldError(fields, "accountName", "Account name is required.");
@@ -176,8 +179,8 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
 
   let destination = "";
   try {
-    destination = transaction(() => {
-      const current = one<{ convertedAt: string | null }>(
+    destination = await transaction(async () => {
+      const current = await one<{ convertedAt: string | null }>(
         `select converted_at as convertedAt from leads where id = ? and tenant_id = ?`,
         id,
         user.tenantId,
@@ -187,7 +190,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
       let accountId = existingAccount;
       if (mode !== "existing") {
         accountId = nid("acc");
-        run(
+        await run(
           `insert into accounts (id, tenant_id, name, type, industry, owner_id, status, health, health_reason, created_at, updated_at, version)
            values (?, ?, ?, 'Prospect', ?, ?, 'Active', 'Watch', 'Created from a converted lead.', ?, ?, 1)`,
           accountId,
@@ -200,7 +203,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
         );
       }
       const contactId = nid("con");
-      run(
+      await run(
         `insert into contacts (id, tenant_id, account_id, name, title, email, phone, consent, is_primary, owner_id, created_at, updated_at, version)
          values (?, ?, ?, ?, ?, ?, ?, 'unknown', 0, ?, ?, ?, 1)`,
         contactId,
@@ -214,17 +217,17 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
         now,
         now,
       );
-      run(`insert into contact_accounts (contact_id, account_id) values (?, ?)`, contactId, accountId);
+      await run(`insert into contact_accounts (contact_id, account_id) values (?, ?)`, contactId, accountId);
       let opportunityId: string | null = null;
       if (createOpportunity) {
-        const stage = one<{ id: string; name: string; probability: number }>(
+        const stage = await one<{ id: string; name: string; probability: number }>(
           `select id, name, probability from stages where tenant_id = ? and kind = 'open' order by sort_order limit 1`,
           user.tenantId,
         );
         if (!stage) throw new Error("NO_STAGE");
         opportunityId = nid("opp");
-        const pipeline = one<{ id: string }>(`select id from pipelines where tenant_id = ? and is_default = 1`, user.tenantId);
-        run(
+        const pipeline = await one<{ id: string }>(`select id from pipelines where tenant_id = ? and is_default = 1`, user.tenantId);
+        await run(
           `insert into opportunities (id, tenant_id, name, account_id, contact_id, owner_id, source, pipeline_id, stage_id, amount, currency, probability, close_date, service_line, customer_type, status, created_at, updated_at, version)
            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, 1)`,
           opportunityId,
@@ -244,7 +247,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
           now,
           now,
         );
-        run(
+        await run(
           `insert into stage_history (id, tenant_id, opportunity_id, from_stage, to_stage, actor_id, created_at) values (?, ?, ?, null, ?, ?, ?)`,
           nid("hist"),
           user.tenantId,
@@ -254,7 +257,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
           now,
         );
       }
-      const updated = run(
+      const updated = await run(
         `update leads set status = 'Converted', converted_at = ?, account_id = ?, contact_id = ?, opportunity_id = ?, need = ?, budget = ?, authority = ?, timeline_note = ?, fit = ?, service_interest = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and converted_at is null`,
         now,
@@ -272,7 +275,7 @@ export async function convertLead(_prev: ActionState, formData: FormData): Promi
         user.tenantId,
       );
       if (!changed(updated)) throw new Error("ALREADY");
-      audit({
+      await audit({
         tenantId: user.tenantId,
         actorId: user.id,
         action: "convert",
@@ -317,14 +320,14 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
   }
 
   if (parentId && parentId === id) fieldError(fields, "parentId", "An account cannot be its own parent.");
-  if (parentId && createsCycle(user.tenantId, id, parentId)) {
+  if (parentId && (await createsCycle(user.tenantId, id, parentId))) {
     fieldError(fields, "parentId", "That parent would create a circular hierarchy.");
   }
 
-  const types = settingList(user.tenantId, "account_types", ["Prospect", "Customer", "Partner"]);
+  const types = await settingList(user.tenantId, "account_types", ["Prospect", "Customer", "Partner"]);
   const type = text(formData.get("type"));
 
-  if (type && !types.includes(type)) fieldError(fields, "type", "Choose a configured account type.");
+  if (!type || !types.includes(type)) fieldError(fields, "type", "Choose an account type.");
 
   const accountStatuses = ["New", "Prospecting", "Qualification", "Negotiation", "Closed Won", "Closed Lost"];
   if (!accountStatuses.includes(accountStatus)) {
@@ -337,7 +340,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
 
   const values = [
     name,
-    type || "Prospect",
+    type,
     text(formData.get("industry")) || null,
     website || null,
     text(formData.get("region")) || null,
@@ -358,7 +361,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
 
   if (id) {
     const ok = changed(
-      run(
+      await run(
         `update accounts set
           name = ?, type = ?, industry = ?, website = ?, region = ?, country = ?,
           city = ?, state = ?, annual_revenue = ?, linkedin_url = ?, account_status = ?,
@@ -374,7 +377,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
 
     if (!ok) return { error: CONFLICT };
 
-    audit({
+    await audit({
       tenantId: user.tenantId,
       actorId: user.id,
       action: "update",
@@ -388,7 +391,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
 
   const accountId = nid("acc");
 
-  run(
+  await run(
     `insert into accounts (
       id, tenant_id, name, type, industry, website, region, country,
       city, state, annual_revenue, linkedin_url, account_status,
@@ -402,7 +405,7 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
     now,
   );
 
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "create",
@@ -414,13 +417,13 @@ export async function saveAccount(_prev: ActionState, formData: FormData): Promi
   redirect(`/accounts/${accountId}?notice=Account created`);
 }
 
-function createsCycle(tenantId: string, id: string, parentId: string) {
+async function createsCycle(tenantId: string, id: string, parentId: string) {
   let current: string | null = parentId;
   const seen = new Set<string>();
   while (current) {
     if (current === id || seen.has(current)) return true;
     seen.add(current);
-    const found: { parentId: string | null } | undefined = one(
+    const found: { parentId: string | null } | undefined = await one(
       `select parent_id as parentId from accounts where id = ? and tenant_id = ?`,
       current,
       tenantId,
@@ -443,11 +446,11 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
   if (!email && !phone) fieldError(fields, "email", "Add an email or a phone number.");
   if (email && !isEmail(email)) fieldError(fields, "email", "Enter a valid email address.");
   if (phone && !isPhone(phone)) fieldError(fields, "phone", "Enter a valid phone number.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+  const account = await one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
   if (!account) fieldError(fields, "accountId", "Choose an account in this workspace.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   if (email) {
-    const dup = one<{ id: string; name: string }>(
+    const dup = await one<{ id: string; name: string }>(
       `select id, name from contacts where tenant_id = ? and lower(email) = lower(?) and id != ?`,
       user.tenantId,
       email,
@@ -465,7 +468,7 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
   const country = text(formData.get("country")) || null;
   if (id) {
     const ok = changed(
-      run(
+      await run(
         `update contacts set account_id = ?, name = ?, title = ?, department = ?, email = ?, phone = ?, location = ?, city = ?, state = ?, country = ?, buying_role = ?, channel = ?, consent = ?, is_primary = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and version = ?`,
         accountId,
         name,
@@ -489,13 +492,13 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
     );
     if (!ok) return { error: CONFLICT };
     if (primary) {
-      run(`update contacts set is_primary = 0 where tenant_id = ? and account_id = ? and id != ?`, user.tenantId, accountId, id);
+      await run(`update contacts set is_primary = 0 where tenant_id = ? and account_id = ? and id != ?`, user.tenantId, accountId, id);
     }
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "contact", recordId: id, summary: `Updated contact ${name}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "contact", recordId: id, summary: `Updated contact ${name}.` });
     redirect(`/contacts/${id}?notice=Contact saved`);
   }
   const contactId = nid("con");
-  run(
+  await run(
     `insert into contacts (id, tenant_id, account_id, name, title, department, email, phone, location, city, state, country, buying_role, channel, consent, is_primary, owner_id, created_at, updated_at, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     contactId,
     user.tenantId,
@@ -517,9 +520,9 @@ export async function saveContact(_prev: ActionState, formData: FormData): Promi
     now,
     now,
   );
-  run(`insert or ignore into contact_accounts (contact_id, account_id) values (?, ?)`, contactId, accountId);
-  if (primary) run(`update contacts set is_primary = 0 where tenant_id = ? and account_id = ? and id != ?`, user.tenantId, accountId, contactId);
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "contact", recordId: contactId, summary: `Created contact ${name}.` });
+  await run(`insert into contact_accounts (contact_id, account_id) values (?, ?) on conflict do nothing`, contactId, accountId);
+  if (primary) await run(`update contacts set is_primary = 0 where tenant_id = ? and account_id = ? and id != ?`, user.tenantId, accountId, contactId);
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "contact", recordId: contactId, summary: `Created contact ${name}.` });
   redirect(`/contacts/${contactId}?notice=Contact created`);
 }
 
@@ -538,11 +541,11 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     fieldError(fields, "customerType", "Choose a valid customer type.");
   }
   if (!name) fieldError(fields, "name", "Opportunity name is required.");
-  const account = one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
+  const account = await one(`select id from accounts where id = ? and tenant_id = ?`, accountId, user.tenantId);
   if (!account) fieldError(fields, "accountId", "Choose an account.");
   if (amount == null || Number.isNaN(amount) || amount < 0) fieldError(fields, "amount", "Enter a non-negative amount.");
   if (!closeDate) fieldError(fields, "closeDate", "Expected close date is required.");
-  const stage = one<{ id: string; name: string; probability: number; kind: string }>(
+  const stage = await one<{ id: string; name: string; probability: number; kind: string }>(
     `select id, name, probability, kind from stages where id = ? and tenant_id = ?`,
     stageId,
     user.tenantId,
@@ -555,15 +558,15 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
   const now = nowIso();
   const probability = stage!.probability;
   if (id) {
-    const previous = one<{ stageId: string; version: number; name: string; ownerId: string }>(
+    const previous = await one<{ stageId: string; version: number; name: string; ownerId: string }>(
       `select stage_id as stageId, version, name, owner_id as ownerId from opportunities where id = ? and tenant_id = ?`,
       id,
       user.tenantId,
     );
     if (!previous) return { error: "That opportunity is not available." };
-    if (user.role === "bdm" && previous.ownerId !== user.id) return { error: "That opportunity is not available." };
+    if (limitsOwnSales(user) && previous.ownerId !== user.id) return { error: "That opportunity is not available." };
     const ok = changed(
-      run(
+      await run(
         `update opportunities set name = ?, account_id = ?, contact_id = ?, owner_id = ?, source = ?, stage_id = ?, amount = ?, currency = ?, probability = ?, close_date = ?, service_line = ?, customer_type= ?, competitors = ?, status = ?, lost_reason = ?, closed_at = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         name,
@@ -590,8 +593,8 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     );
     if (!ok) return { error: CONFLICT };
     if (previous.stageId !== stageId) {
-      const from = one<{ name: string }>(`select name from stages where id = ?`, previous.stageId);
-      run(
+      const from = await one<{ name: string }>(`select name from stages where id = ?`, previous.stageId);
+      await run(
         `insert into stage_history (id, tenant_id, opportunity_id, from_stage, to_stage, actor_id, created_at) values (?, ?, ?, ?, ?, ?, ?)`,
         nid("hist"),
         user.tenantId,
@@ -601,7 +604,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
         user.id,
         now,
       );
-      audit({
+      await audit({
         tenantId: user.tenantId,
         actorId: user.id,
         action: "stage",
@@ -609,7 +612,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
         recordId: id,
         summary: `Moved ${name} from ${from?.name ?? "unknown"} to ${stage!.name}.`,
       });
-      runStageRules({
+      await runStageRules({
         tenantId: user.tenantId,
         actorId: user.id,
         opportunityId: id,
@@ -618,14 +621,14 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
         toStage: stage!.name,
       });
     } else {
-      audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "opportunity", recordId: id, summary: `Updated opportunity ${name}.` });
+      await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "opportunity", recordId: id, summary: `Updated opportunity ${name}.` });
     }
     revalidatePath("/pipeline");
     redirect(`/opportunities/${id}?notice=Opportunity saved`);
   }
-  const pipeline = one<{ id: string }>(`select id from pipelines where tenant_id = ? and is_default = 1`, user.tenantId);
+  const pipeline = await one<{ id: string }>(`select id from pipelines where tenant_id = ? and is_default = 1`, user.tenantId);
   const opportunityId = nid("opp");
-  run(
+  await run(
     `insert into opportunities (id, tenant_id, name, account_id, contact_id, owner_id, source, pipeline_id, stage_id, amount, currency, probability, close_date, service_line, customer_type, competitors, status, lost_reason, closed_at, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     opportunityId,
@@ -651,7 +654,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     now,
   );
 
-  run(
+  await run(
     `insert into stage_history (id, tenant_id, opportunity_id, from_stage, to_stage, actor_id, created_at) values (?, ?, ?, null, ?, ?, ?)`,
     nid("hist"),
     user.tenantId,
@@ -660,7 +663,7 @@ export async function saveOpportunity(_prev: ActionState, formData: FormData): P
     user.id,
     now,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "opportunity", recordId: opportunityId, summary: `Created opportunity ${name}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "opportunity", recordId: opportunityId, summary: `Created opportunity ${name}.` });
   redirect(`/opportunities/${opportunityId}?notice=Opportunity created`);
 }
 
@@ -670,7 +673,7 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
   const id = text(formData.get("id"));
   const stageId = text(formData.get("stageId"));
   const version = Number(formData.get("version"));
-  const stage = one<{ id: string; name: string; probability: number; kind: string }>(
+  const stage = await one<{ id: string; name: string; probability: number; kind: string }>(
     `select id, name, probability, kind from stages where id = ? and tenant_id = ?`,
     stageId,
     user.tenantId,
@@ -678,19 +681,19 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
   if (!stage) return { error: "That stage is not available." };
   if (stage.kind === "lost" && !text(formData.get("lostReason"))) return { error: "A closed-lost reason is required." };
   if (stage.kind === "won" && !text(formData.get("closeDate"))) return { error: "Closed-won needs a close date." };
-  const opp = one<{ id: string; name: string; stageId: string; ownerId: string; version: number }>(
+  const opp = await one<{ id: string; name: string; stageId: string; ownerId: string; version: number }>(
     `select id, name, stage_id as stageId, owner_id as ownerId, version from opportunities where id = ? and tenant_id = ?`,
     id,
     user.tenantId,
   );
-  if (!opp || (user.role === "bdm" && opp.ownerId !== user.id)) return { error: "That opportunity is not available." };
+  if (!opp || (limitsOwnSales(user) && opp.ownerId !== user.id)) return { error: "That opportunity is not available." };
   if (opp.version !== version) return { error: CONFLICT };
   if (opp.stageId === stageId) return { error: "The opportunity is already in that stage." };
-  const from = one<{ name: string }>(`select name from stages where id = ?`, opp.stageId);
+  const from = await one<{ name: string }>(`select name from stages where id = ?`, opp.stageId);
   const now = nowIso();
   const status = stage.kind === "won" ? "won" : stage.kind === "lost" ? "lost" : "open";
   const ok = changed(
-    run(
+    await run(
       `update opportunities set stage_id = ?, probability = ?, status = ?, lost_reason = ?, closed_at = ?, close_date = coalesce(?, close_date), updated_at = ?, version = version + 1
        where id = ? and tenant_id = ? and version = ?`,
       stageId,
@@ -706,7 +709,7 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
     ),
   );
   if (!ok) return { error: CONFLICT };
-  run(
+  await run(
     `insert into stage_history (id, tenant_id, opportunity_id, from_stage, to_stage, actor_id, created_at) values (?, ?, ?, ?, ?, ?, ?)`,
     nid("hist"),
     user.tenantId,
@@ -716,7 +719,7 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
     user.id,
     now,
   );
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "stage",
@@ -724,7 +727,7 @@ export async function moveStage(_prev: ActionState, formData: FormData): Promise
     recordId: id,
     summary: `Moved ${opp.name} from ${from?.name ?? "unknown"} to ${stage.name}.`,
   });
-  runStageRules({
+  await runStageRules({
     tenantId: user.tenantId,
     actorId: user.id,
     opportunityId: id,
@@ -743,7 +746,7 @@ export async function saveActivity(_prev: ActionState, formData: FormData): Prom
   const subject = text(formData.get("subject"));
   const type = text(formData.get("type")) || "call";
 
-const allowedTypes = ["call", "email", "meeting"];
+const allowedTypes = ["task", "call", "email", "meeting"];
 
 const fields: Record<string, string> = {};
 
@@ -765,7 +768,7 @@ if (!allowedTypes.includes(type)) {
   const relatedId = text(formData.get("relatedId")) || null;
   if (id) {
     const ok = changed(
-      run(
+      await run(
         `update activities set type = ?, subject = ?, body = ?, status = ?, priority = ?, due_at = ?, owner_id = ?, outcome = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
        type,
@@ -783,10 +786,10 @@ if (!allowedTypes.includes(type)) {
       ),
     );
     if (!ok) return { error: CONFLICT };
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "activity", recordId: id, summary: `Updated activity ${subject}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "activity", recordId: id, summary: `Updated activity ${subject}.` });
   } else {
     const activityId = nid("act");
-    run(
+    await run(
       `insert into activities (id, tenant_id, type, subject, body, status, priority, due_at, owner_id, related_type, related_id, outcome, created_at, updated_at, version)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       activityId,
@@ -804,7 +807,7 @@ if (!allowedTypes.includes(type)) {
       now,
       now,
     );
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "activity", recordId: activityId, summary: `Created activity ${subject}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "activity", recordId: activityId, summary: `Created activity ${subject}.` });
   }
   revalidatePath("/activities");
   revalidatePath("/dashboard");
@@ -817,7 +820,7 @@ export async function completeActivity(formData: FormData) {
   const id = text(formData.get("id"));
   const outcome = text(formData.get("outcome")) || "Completed";
   const ok = changed(
-    run(
+    await run(
       `update activities set status = 'completed', outcome = ?, updated_at = ?, version = version + 1 where id = ? and tenant_id = ? and status = 'open'`,
       outcome,
       nowIso(),
@@ -826,7 +829,7 @@ export async function completeActivity(formData: FormData) {
     ),
   );
   if (ok) {
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "complete", recordType: "activity", recordId: id, summary: "Completed an activity." });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "complete", recordType: "activity", recordId: id, summary: "Completed an activity." });
   }
   revalidatePath("/activities");
   redirect("/activities?notice=Activity completed");

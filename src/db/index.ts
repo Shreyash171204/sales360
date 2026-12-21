@@ -1,166 +1,157 @@
-
-import { DatabaseSync } from "node:sqlite";
-import fs from "fs";
-import path from "path";
-import { SCHEMA } from "./schema";
+import { AsyncLocalStorage } from "async_hooks";
+import { Pool, types, type PoolClient } from "pg";
 import { seedIfEmpty } from "./seed";
+import { SCHEMA } from "./schema";
 
-type SqlValue = string | number | null | bigint;
+types.setTypeParser(20, (value) => Number(value));
+types.setTypeParser(1700, (value) => Number(value));
+
+type SqlValue = string | number | null | bigint | boolean;
 
 const globalForDb = globalThis as unknown as {
-  sales360?: DatabaseSync;
-  sales360LeadColumns?: boolean;
-  sales360ContactColumns?: boolean;
-  sales360OpportunityColumns?: boolean;
-  sales360AccountColumns?: boolean;
-  sales360RequirementColumns?: boolean;
+  sales360Pool?: Pool;
+  sales360Ready?: Promise<void>;
 };
 
-function openDatabase() {
-  const dir = path.join(process.cwd(), "data");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, "sales360.db"));
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec(SCHEMA);
-  return db;
+const tx = new AsyncLocalStorage<PoolClient>();
+const initScope = new AsyncLocalStorage<true>();
+
+function connectionString() {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error("DATABASE_URL is required. Example: postgres://sales360:sales360@localhost:5432/sales360");
+  }
+  return url;
 }
 
-function ensureLeadColumns(db: DatabaseSync) {
-  const campaignColumns = new Set(
-    (db.prepare("pragma table_info(campaign_members)").all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
-  );
-
-  if (!campaignColumns.has("stage")) {
-    db.exec("alter table campaign_members add column stage text not null default 'New'");
+function pool() {
+  if (!globalForDb.sales360Pool) {
+    const connectionStringValue = connectionString();
+    const remote = !connectionStringValue.includes("localhost");
+    globalForDb.sales360Pool = new Pool({
+      connectionString: connectionStringValue,
+      max: remote ? 3 : 10,
+      idleTimeoutMillis: remote ? 5000 : 10000,
+      connectionTimeoutMillis: 15000,
+    });
   }
-  const contractColumns = new Set(
-    (db.prepare("pragma table_info(contracts)").all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
-  );
-
-  if (!contractColumns.has("renewal_status")) {
-    db.exec("alter table contracts add column renewal_status text not null default 'Not Started'");
-  }
-  if (!contractColumns.has("poc")) {
-  db.exec("alter table contracts add column poc text");
-  }
-  const columns = new Set(
-    (db.prepare("pragma table_info(leads)").all() as { name: string }[]).map((column) => column.name),
-  );
-  for (const name of ["first_name", "last_name", "linkedin_url", "city", "state", "country"]) {
-    if (!columns.has(name)) db.exec(`alter table leads add column ${name} text`);
-  }
-  const rows = db.prepare("select id, name, first_name, last_name from leads").all() as {
-    id: string;
-    name: string | null;
-    first_name: string | null;
-    last_name: string | null;
-  }[];
-  const fill = db.prepare("update leads set first_name = ?, last_name = ? where id = ?");
-  for (const row of rows) {
-    if (row.first_name || row.last_name || !row.name) continue;
-    const parts = row.name.trim().split(/\s+/);
-    fill.run(parts[0] ?? "", parts.slice(1).join(" "), row.id);
-  }
+  return globalForDb.sales360Pool;
 }
-function ensureContactColumns(db: DatabaseSync) {
-  const columns = new Set(
-    (db.prepare("pragma table_info(contacts)").all() as { name: string }[]).map((column) => column.name),
-  );
 
-  for (const name of ["city", "state", "country"]) {
-    if (!columns.has(name)) {
-      db.exec(`alter table contacts add column ${name} text`);
+function toPostgres(sql: string) {
+  const quoted = sql.replace(/\bas\s+([a-z][a-zA-Z]*[A-Z][a-zA-Z]*)\b/g, 'as "$1"');
+  const ilike = quoted.replace(/\blike\b/gi, "ilike");
+  let out = "";
+  let index = 0;
+  for (let i = 0; i < ilike.length; i++) {
+    const ch = ilike[i];
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < ilike.length) {
+        if (ilike[j] === "'" && ilike[j + 1] === "'") {
+          j += 2;
+          continue;
+        }
+        if (ilike[j] === "'") {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      out += ilike.slice(i, j);
+      i = j - 1;
+      continue;
     }
+    if (ch === "?") {
+      index += 1;
+      out += `$${index}`;
+      continue;
+    }
+    out += ch;
   }
+  return out;
 }
-function ensureOpportunityColumns(db: DatabaseSync) {
-  const columns = new Set(
-    (db.prepare("pragma table_info(opportunities)").all() as { name: string }[]).map((column) => column.name),
-  );
 
-  if (!columns.has("customer_type")) {
-    db.exec("alter table opportunities add column customer_type text");
-  }
+async function query(sql: string, params: SqlValue[] = []) {
+  if (!initScope.getStore()) await ready();
+  const text = toPostgres(sql);
+  const values = params.map((value) => (typeof value === "bigint" ? Number(value) : value));
+  const client = tx.getStore();
+  return client ? client.query(text, values) : pool().query(text, values);
 }
-function ensureAccountColumns(db: DatabaseSync) {
-  const columns = new Set(
-    (db.prepare("pragma table_info(accounts)").all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
-  );
 
-  const migrations: [string, string][] = [
-    ["city", "text"],
-    ["state", "text"],
-    ["annual_revenue", "real"],
-    ["linkedin_url", "text"],
-    ["account_status", "text not null default 'New'"],
+async function ensureColumns() {
+  const wanted: { table: string; column: string; definition: string }[] = [
+    { table: "campaign_members", column: "stage", definition: "text not null default 'New'" },
+    { table: "contracts", column: "renewal_status", definition: "text not null default 'Not Started'" },
+    ...["first_name", "last_name", "linkedin_url", "city", "state", "country"].map((column) => ({ table: "leads", column, definition: "text" })),
+    ...["city", "state", "country"].map((column) => ({ table: "contacts", column, definition: "text" })),
+    { table: "opportunities", column: "customer_type", definition: "text" },
+    { table: "accounts", column: "city", definition: "text" },
+    { table: "accounts", column: "state", definition: "text" },
+    { table: "accounts", column: "annual_revenue", definition: "real" },
+    { table: "accounts", column: "linkedin_url", definition: "text" },
+    { table: "accounts", column: "account_status", definition: "text not null default 'New'" },
+    ...["category", "work_authorization", "requirement_date"].map((column) => ({ table: "requirements", column, definition: "text" })),
   ];
-
-  for (const [name, definition] of migrations) {
-    if (!columns.has(name)) {
-      db.exec(`alter table accounts add column ${name} ${definition}`);
-    }
-  }
-}
-
-function ensureRequirementColumns(db: DatabaseSync) {
-  const columns = new Set(
-    (
-      db.prepare("PRAGMA table_info(requirements)").all() as {
-        name: string;
-      }[]
-    ).map((column) => column.name),
+  const existing = await query(
+    `select table_name, column_name from information_schema.columns
+     where table_schema = 'public'
+       and table_name in ('campaign_members', 'contracts', 'leads', 'contacts', 'opportunities', 'accounts', 'requirements')`,
   );
-
-  const newColumns = [
-    "category",
-    "work_authorization",
-    "requirement_date",
-  ];
-
-  for (const name of newColumns) {
-    if (!columns.has(name)) {
-      db.exec(`ALTER TABLE requirements ADD COLUMN ${name} TEXT`);
+  const have = new Set(existing.rows.map((row) => `${row.table_name}.${row.column_name}`));
+  for (const column of wanted) {
+    if (!have.has(`${column.table}.${column.column}`)) {
+      await query(`alter table ${column.table} add column ${column.column} ${column.definition}`);
     }
   }
+  const rows = await query(
+    `select id, name from leads
+     where name is not null and name <> ''
+       and coalesce(first_name, '') = '' and coalesce(last_name, '') = ''`,
+  );
+  for (const row of rows.rows) {
+    const parts = String(row.name).trim().split(/\s+/);
+    await query("update leads set first_name = ?, last_name = ? where id = ?", [
+      parts[0] ?? "",
+      parts.slice(1).join(" "),
+      String(row.id),
+    ]);
+  }
+  const roleMap: [string, string][] = [
+    ["owner", "super_admin"],
+    ["bdm", "sales_executive"],
+    ["recruiter", "manager"],
+    ["delivery", "support"],
+    ["finance", "viewer"],
+    ["auditor", "viewer"],
+  ];
+  for (const [from, to] of roleMap) {
+    await query("update users set role = ? where role = ?", [to, from]);
+  }
+  await query("update users set name = 'Sass Innovations' where lower(email) = 'info@sassinnovations.com' and name = 'Priya Shah'");
+  await query(
+    "update tenants set name = 'Sass Innovations', legal_name = 'Sass Innovations Pvt. Ltd.', website = 'https://sassinnovations.com' where name = 'Northstar Systems'",
+  );
 }
 
-export function getDb() {
-  if (!globalForDb.sales360) {
-    globalForDb.sales360 = openDatabase();
-    seedIfEmpty(globalForDb.sales360);
-  }
+async function init() {
+  await initScope.run(true, async () => {
+    await pool().query(SCHEMA);
+    await ensureColumns();
+    await seedIfEmpty({ one, run, transaction });
+  });
+}
 
-  if (!globalForDb.sales360LeadColumns) {
-    ensureLeadColumns(globalForDb.sales360);
-    globalForDb.sales360LeadColumns = true;
+export function ready() {
+  if (!globalForDb.sales360Ready) {
+    const pending = init().catch((error) => {
+      if (globalForDb.sales360Ready === pending) globalForDb.sales360Ready = undefined;
+      throw error;
+    });
+    globalForDb.sales360Ready = pending;
   }
-  if (!globalForDb.sales360ContactColumns) {
-    ensureContactColumns(globalForDb.sales360);
-    globalForDb.sales360ContactColumns = true;
-  }
-
-  if (!globalForDb.sales360OpportunityColumns) {
-    ensureOpportunityColumns(globalForDb.sales360);
-    globalForDb.sales360OpportunityColumns = true;
-  }
-
-  if (!globalForDb.sales360AccountColumns) {
-    ensureAccountColumns(globalForDb.sales360);
-    globalForDb.sales360AccountColumns = true;
-  }
-
-  if (!globalForDb.sales360RequirementColumns) {
-    ensureRequirementColumns(globalForDb.sales360);
-    globalForDb.sales360RequirementColumns = true;
-  }
-  return globalForDb.sales360;
+  return globalForDb.sales360Ready;
 }
 
 export function mapRow<T>(row: Record<string, unknown> | undefined | null): T | undefined {
@@ -173,39 +164,33 @@ export function mapRow<T>(row: Record<string, unknown> | undefined | null): T | 
   return out as T;
 }
 
-export function all<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T[] {
-  const rows = getDb().prepare(sql).all(...params) as Record<string, unknown>[];
-  return rows.map((row) => mapRow<T>(row)!);
+export async function all<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): Promise<T[]> {
+  const result = await query(sql, params);
+  return result.rows.map((row) => mapRow<T>(row)!);
 }
 
-export function one<T>(sql: string, ...params: SqlValue[]): T | undefined {
-  const row = getDb().prepare(sql).get(...params) as Record<string, unknown> | undefined;
-  return mapRow<T>(row);
+export async function one<T>(sql: string, ...params: SqlValue[]): Promise<T | undefined> {
+  const result = await query(sql, params);
+  return mapRow<T>(result.rows[0]);
 }
 
-export function run(sql: string, ...params: SqlValue[]) {
-  return getDb().prepare(sql).run(...params);
+export async function run(sql: string, ...params: SqlValue[]) {
+  const result = await query(sql, params);
+  return { changes: result.rowCount ?? 0 };
 }
 
-export function transaction<T>(fn: () => T): T {
-  const db = getDb();
-  db.exec("BEGIN");
+export async function transaction<T>(fn: () => Promise<T>): Promise<T> {
+  if (!initScope.getStore()) await ready();
+  const client = await pool().connect();
   try {
-    const result = fn();
-    db.exec("COMMIT");
+    await client.query("BEGIN");
+    const result = await tx.run(client, fn);
+    await client.query("COMMIT");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    await client.query("ROLLBACK");
     throw error;
+  } finally {
+    client.release();
   }
-    db.exec(`
-    create table if not exists renewal_reminders (
-      id text primary key,
-      tenant_id text not null,
-      contract_id text not null,
-      reminder_date text not null,
-      sent_at text not null,
-      unique (contract_id, reminder_date)
-    )
-  `);
 }

@@ -5,21 +5,28 @@
   "description": "AI Sales360 — multi-tenant CRM for B2B sales and IT staffing",
   "scripts": {
     "dev": "next dev",
+    "db": "node scripts/pg-up.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --experimental-strip-types --test src/lib/access-policy.test.ts src/lib/date-range.test.ts src/lib/section-search.test.ts"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "country-state-city": "^3.2.1",
     "next": "16.4.5",
+    "nodemailer": "^10.6.8",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "embedded-postgres": "^19.0.0-beta.20",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
     "tailwindcss": "^4",

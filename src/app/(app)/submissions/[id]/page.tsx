@@ -21,7 +21,7 @@ export default async function SubmissionDetail({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "submissions")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getSubmission(user, id);
+  const data = await getSubmission(user, id);
   if (!data) notFound();
   const sub = data.submission;
   const sp = await searchParams;

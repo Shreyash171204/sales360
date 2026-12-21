@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canAccess } from "@/lib/permissions";
 import { campaignDetail } from "@/lib/queries";
 import { updateCampaignMemberStage } from "@/lib/actions/commercial";
+import { ConfirmForm } from "@/components/confirm-form";
 
 export const instant = false;
 
@@ -21,7 +22,7 @@ export default async function CampaignDetail({
   }
 
   const { id } = await params;
-  const data = campaignDetail(user, id);
+  const data = await campaignDetail(user, id);
 
   if (!data) notFound();
 
@@ -59,9 +60,12 @@ export default async function CampaignDetail({
           };
 
           return (
-            <form
+            <ConfirmForm
               key={member.id}
               action={updateCampaignMemberStage}
+              title="Save this campaign member?"
+              message="This updates the member stage."
+              confirmLabel="Save"
             >
               <input
                 type="hidden"
@@ -90,7 +94,7 @@ export default async function CampaignDetail({
               >
                 Save
               </button>
-            </form>
+            </ConfirmForm>
           );
         })}
       </article>

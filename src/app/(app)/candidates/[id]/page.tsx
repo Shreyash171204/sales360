@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { EntityForm } from "@/components/entity-form";
 import { PageHeader } from "@/components/ui";
 import { acceptParsed, saveCandidate } from "@/lib/actions/staffing";
+import { ConfirmForm } from "@/components/confirm-form";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccess, canWrite } from "@/lib/permissions";
 import { getCandidate } from "@/lib/queries";
@@ -13,7 +14,7 @@ export default async function CandidateDetail({ params }: { params: Promise<{ id
   const user = await getCurrentUser();
   if (!canAccess(user.role, "candidates")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getCandidate(user, id);
+  const data = await getCandidate(user, id);
   if (!data) notFound();
   const candidate = data.candidate;
   const parsed = candidate.parsedJson ? (JSON.parse(String(candidate.parsedJson)) as { skills?: string[]; note?: string }) : null;
@@ -27,11 +28,11 @@ export default async function CandidateDetail({ params }: { params: Promise<{ id
         <p>Consent: {String(candidate.consent)}. Work authorization: {String(candidate.workAuth ?? "Not recorded")}.</p>
         {candidate.resumeName ? <p><a href={`/api/resumes/${id}`}>Download {String(candidate.resumeName)}</a></p> : <p className="muted">No resume on file.</p>}
         {candidate.parseStatus === "suggested" && parsed ? (
-          <form action={acceptParsed} className="stack">
+          <ConfirmForm action={acceptParsed} className="stack" title="Accept these suggestions?" message="This writes the suggested details onto the candidate." confirmLabel="Accept suggestions">
             <input type="hidden" name="id" value={id} />
             <p>Suggested, not saved: {(parsed.skills ?? []).join(", ") || "none"}. {parsed.note}</p>
             {canWrite(user.role, "candidates") ? <button className="btn-primary">Accept suggestions</button> : null}
-          </form>
+          </ConfirmForm>
         ) : null}
       </article>
       <article className="card stack">

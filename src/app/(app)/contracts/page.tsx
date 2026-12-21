@@ -14,7 +14,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
   const user = await getCurrentUser();
   if (!canAccess(user.role, "contracts")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listContracts(user);
+  const rows = await listContracts(user);
   return (
     <div className="stack">
       <PageHeader eyebrow="Commercial" title="Contracts" />
@@ -26,7 +26,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
           submitLabel="Register contract"
           fields={[
             { name: "name", label: "Contract", required: true },
-            { name: "accountId", label: "Account", type: "select", required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "accountId", label: "Account", type: "select", required: true, options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "startDate", label: "Effective", type: "date", required: true },
             { name: "endDate", label: "End", type: "date", required: true },
             { name: "value", label: "Revenue", type: "number" },

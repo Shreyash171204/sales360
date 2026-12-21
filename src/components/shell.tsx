@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { logout } from "@/lib/actions/auth";
 import type { NavItem } from "@/lib/permissions";
 import { roleLabel } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/types";
 import { initials } from "@/lib/format";
+import { DateRangeFilter } from "./date-range-filter";
 import { Icon } from "./icons";
 
 const ICONS: Record<string, string> = {
@@ -72,15 +73,74 @@ function current(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function LiveSearch() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [pending, setPending] = useState(false);
+  const query = pathname === "/search" ? params.get("q") ?? "" : "";
+
+  useEffect(() => {
+    setPending(false);
+  }, [pathname, params]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setPending(false), 12000);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest("a");
+      if (!link || link.target === "_blank") return;
+      const href = link.getAttribute("href");
+      if (!href || href.startsWith("#")) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      setPending(true);
+    };
+    const onSubmit = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+      if ((form.getAttribute("method") || "get").toLowerCase() !== "get") return;
+      setPending(true);
+    };
+    document.addEventListener("click", onClick);
+    document.addEventListener("submit", onSubmit);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("submit", onSubmit);
+    };
+  }, []);
+
+  return (
+    <>
+      {pending ? (
+        <div className="nav-progress" role="progressbar" aria-label="Loading">
+          <span className="sr-only">Loading</span>
+        </div>
+      ) : null}
+      <form className="search" action="/search">
+        <Icon name="search" />
+        <input key={query} name="q" defaultValue={query} placeholder="Search anything..." aria-label="Search the workspace" />
+      </form>
+    </>
+  );
+}
+
 export function Shell({
   user,
   nav,
   unread,
+  range,
   children,
 }: {
   user: SessionUser;
   nav: NavItem[];
   unread: number;
+  range?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,8 +151,8 @@ export function Shell({
   return (
     <div className="shell">
       <aside className={`sidebar ${open ? "open" : ""}`}>
-        <Link href="/dashboard" className="brand">
-          <div className="mark">A</div>
+        <Link href="/dashboard" className="brand" prefetch={false}>
+          <div className="mark"><img src="/logo.png" alt="AI Sales360" /></div>
           <div>
             <strong>AI Sales360</strong>
             <span>CRM</span>
@@ -109,6 +169,7 @@ export function Shell({
                     key={`${item.href}-${item.label}`}
                     href={item.href}
                     className="nav-link"
+                    prefetch={false}
                     aria-current={current(pathname, item.href) ? "page" : undefined}
                     onClick={() => setOpen(false)}
                   >
@@ -138,13 +199,19 @@ export function Shell({
             </button>
             <div className="top-title">{title}</div>
           </div>
-          <form className="search" action="/search">
-            <Icon name="search" />
-            <input name="q" placeholder="Search anything..." aria-label="Search the workspace" />
-          </form>
+          <Suspense
+            fallback={
+              <form className="search" action="/search">
+                <Icon name="search" />
+                <input name="q" placeholder="Search anything..." aria-label="Search the workspace" />
+              </form>
+            }
+          >
+            <LiveSearch />
+          </Suspense>
           <div className="top-end">
-          <span className="range-chip">Last 30 days</span>
-          <Link className="icon-btn" href="/notifications" aria-label={unread ? `${unread} unread alerts` : "Alerts"}>
+          <DateRangeFilter value={range} timeZone={user.timezone} />
+          <Link className="icon-btn" href="/notifications" prefetch={false} aria-label={unread ? `${unread} unread alerts` : "Alerts"}>
             <Icon name="bell" />
             {unread ? <span className="badge">{unread}</span> : null}
           </Link>

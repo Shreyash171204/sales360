@@ -28,12 +28,18 @@ export async function GET(request: NextRequest) {
 
   const today = new Date().toISOString().slice(0, 10);
 
-  const contracts = all<RenewalContract>(
-    `select id, tenant_id, name, owner_id, end_date, renewal_lead_days
+  const contracts = await all<RenewalContract>(
+    `select
+       id,
+       tenant_id as "tenantId",
+       name,
+       owner_id as "ownerId",
+       end_date as "endDate",
+       renewal_lead_days as "renewalLeadDays"
      from contracts
      where status = 'Active'
        and owner_id is not null
-       and date(end_date, '-' || renewal_lead_days || ' days') = date(?)`,
+       and (end_date::date - renewal_lead_days) = ?::date`,
     today,
   );
 
@@ -43,6 +49,7 @@ export async function GET(request: NextRequest) {
     const reminderDate = new Date(
       `${contract.endDate.slice(0, 10)}T00:00:00.000Z`,
     );
+
     reminderDate.setUTCDate(
       reminderDate.getUTCDate() - contract.renewalLeadDays,
     );
@@ -50,8 +57,8 @@ export async function GET(request: NextRequest) {
     const reminderKey = reminderDate.toISOString().slice(0, 10);
     const now = nowIso();
 
-    const inserted = transaction(() => {
-      const result = run(
+    const inserted = await transaction(async () => {
+      const result = await run(
         `insert into renewal_reminders
          (id, tenant_id, contract_id, reminder_date, sent_at)
          values (?, ?, ?, ?, ?)
@@ -65,7 +72,11 @@ export async function GET(request: NextRequest) {
 
       if (Number(result.changes) === 0) return false;
 
-      notify({
+      return true;
+    });
+
+    if (inserted) {
+      await notify({
         tenantId: contract.tenantId,
         userId: contract.ownerId!,
         title: "Contract renewal reminder",
@@ -73,10 +84,8 @@ export async function GET(request: NextRequest) {
         href: "/renewals",
       });
 
-      return true;
-    });
-
-    if (inserted) sent++;
+      sent++;
+    }
   }
 
   return NextResponse.json({
@@ -85,5 +94,4 @@ export async function GET(request: NextRequest) {
     notificationsSent: sent,
     date: today,
   });
-
 }

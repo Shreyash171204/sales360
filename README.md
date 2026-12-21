@@ -12,16 +12,16 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The first sign-in creates `data/sales360.db` and loads the Northstar Systems demo.
 
-Owner sign-in: `info@sassinnovations.com` / `Sass@2021`. Other seeded users use `Sales360!`.
+Super Admin sign-in: `info@sassinnovations.com` / `Sass@2021`. Other seeded users use `Sales360!`.
 
 | Person | Role | Email |
 | --- | --- | --- |
-| Leah Okonkwo | BDM | leah.okonkwo@northstar.example |
-| Arun Mehta | Sales manager | arun.mehta@northstar.example |
-| Rohan Iyer | Recruiter | rohan.iyer@northstar.example |
-| Maya Chen | Delivery | maya.chen@northstar.example |
-| Nora Khan | Finance | nora.khan@northstar.example |
-| Sam Patel | Auditor | sam.patel@northstar.example |
-| Priya Shah | Owner | info@sassinnovations.com |
+| Priya Shah | Super Admin | info@sassinnovations.com |
+| Rohan Iyer | Admin | rohan.iyer@northstar.example |
+| Arun Mehta | Manager | arun.mehta@northstar.example |
+| Leah Okonkwo | Sales Executive | leah.okonkwo@northstar.example |
+| Maya Chen | Support | maya.chen@northstar.example |
+| Nora Khan | Viewer | nora.khan@northstar.example |
+| Sam Patel | Viewer | sam.patel@northstar.example |
 
-Delete `data/sales360.db` and restart to rebuild the demo. There is no external mail, model, or payment provider in this build. Reset codes and invitation links are shown in the app.
+Delete `data/sales360.db` and restart to rebuild the demo. There is no model or payment provider in this build. Invitation and password-reset email is sent when `SMTP_HOST` and `SMTP_FROM` are set. Until then, the invitation link and reset code are shown in the app.

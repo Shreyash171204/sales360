@@ -19,12 +19,12 @@ export default async function AccountDetail({
   const user = await getCurrentUser();
   if (!canAccess(user.role, "accounts")) redirect("/dashboard?notice=You do not have access to that area");
   const { id } = await params;
-  const data = getAccount(user, id);
+  const data = await getAccount(user, id);
   if (!data) notFound();
   const sp = await searchParams;
   const tab = q(sp.tab) || "overview";
   const account = data.account;
-  const history = timeline(user, "account", id);
+  const history = await timeline(user, "account", id);
   const tabs = [
     ["overview", "Overview"],
     ["contacts", "Contacts"],

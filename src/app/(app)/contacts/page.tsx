@@ -14,7 +14,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const user = await getCurrentUser();
   if (!canAccess(user.role, "contacts")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listContacts(user, { q: q(sp.q) });
+  const rows = await listContacts(user, { q: q(sp.q) });
   return (
     <div className="stack">
       <PageHeader eyebrow="Sales CRM" title="Contacts" action={canWrite(user.role, "contacts") ? <Link className="btn-primary" href="/contacts?new=1">New contact</Link> : null} />
@@ -26,7 +26,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
           submitLabel="Create contact"
           fields={[
             { name: "name", label: "Name", required: true },
-            { name: "accountId", label: "Account", type: "select", required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) },
+            { name: "accountId", label: "Account", type: "select", required: true, options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) },
             { name: "title", label: "Title" },
             { name: "department", label: "Department" },
             { name: "email", label: "Email", type: "email" },
@@ -42,8 +42,15 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead><tr>{["Name", "Account", "Title", "Email", "Consent"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
+          <thead><tr>{["Name", "Account", "Title", "Email", "Consent", "Actions"].map((item) => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6}>
+                  {q(sp.q) ? `No contacts match “${q(sp.q)}”.` : "No contacts yet."}
+                </td>
+              </tr>
+            ) : null}
             {rows.map((row) => {
               const contact = row as Record<string, string | null>;
               return (
@@ -53,6 +60,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                   <td>{contact.title}</td>
                   <td>{contact.email}</td>
                   <td><Pill value={String(contact.consent)} /></td>
+                  <td>{canWrite(user.role, "contacts") ? <Link href={`/contacts/${contact.id}?edit=1`}>Edit</Link> : "—"}</td>
                 </tr>
               );
             })}

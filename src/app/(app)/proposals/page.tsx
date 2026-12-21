@@ -14,7 +14,7 @@ export default async function ProposalsPage({ searchParams }: { searchParams: Pr
   const user = await getCurrentUser();
   if (!canAccess(user.role, "proposals")) redirect("/dashboard?notice=You do not have access to that area");
   const sp = await searchParams;
-  const rows = listProposals(user);
+  const rows = await listProposals(user);
   return (
     <div className="stack">
       <PageHeader eyebrow="Commercial" title="Proposals" />
@@ -30,8 +30,8 @@ export default async function ProposalsPage({ searchParams }: { searchParams: Pr
           }}
           fields={[
             { name: "name", label: "Name", required: true },
-            ...(q(sp.account) ? [] : [{ name: "accountId", label: "Account", type: "select" as const, required: true, options: accountsFor(user).map((account) => ({ value: account.id, label: account.name })) }]),
-            ...(q(sp.opportunity) ? [] : [{ name: "opportunityId", label: "Opportunity", type: "select" as const, options: listOpportunities(user, { status: "all" }).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { name: string }).name) })) }]),
+            ...(q(sp.account) ? [] : [{ name: "accountId", label: "Account", type: "select" as const, required: true, options: (await accountsFor(user)).map((account) => ({ value: account.id, label: account.name })) }]),
+            ...(q(sp.opportunity) ? [] : [{ name: "opportunityId", label: "Opportunity", type: "select" as const, options: (await listOpportunities(user, { status: "all" })).map((row) => ({ value: String((row as { id: string }).id), label: String((row as { name: string }).name) })) }]),
             { name: "validUntil", label: "Valid until", type: "date", required: true },
             { name: "discountPct", label: "Discount %", type: "number", defaultValue: "0" },
             { name: "taxPct", label: "Tax %", type: "number", defaultValue: "18" },

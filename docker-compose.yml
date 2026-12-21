@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sales360
+      POSTGRES_PASSWORD: sales360
+      POSTGRES_DB: sales360
+    ports:
+      - "5432:5432"
+    volumes:
+      - sales360_pg:/var/lib/postgresql/data
+
+volumes:
+  sales360_pg:

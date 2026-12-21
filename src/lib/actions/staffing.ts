@@ -5,7 +5,7 @@ import path from "path";
 import { redirect } from "next/navigation";
 import { one, run } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWrite } from "@/lib/permissions";
+import { canApprove, canWrite } from "@/lib/permissions";
 import { audit, changed, nid, nowIso } from "@/lib/records";
 import type { ActionState } from "@/lib/types";
 import { fieldError, isEmail, isPhone, numberValue, text } from "@/lib/validate";
@@ -35,17 +35,18 @@ const status = text(formData.get("status")) || "Open";
   const target = text(formData.get("targetDate"));
   const fields: Record<string, string> = {};
   if (!title) fieldError(fields, "title", "Title is required.");
-  if (accountId) {
-  const account = one(
-    `select id from accounts where id = ? and tenant_id = ?`,
-    accountId,
-    user.tenantId
-  );
-
-  if (!account) {
-    fieldError(fields, "accountId", "Choose a valid client account.");
+  if (!accountId) {
+    fieldError(fields, "accountId", "Choose a client account.");
+  } else {
+    const account = await one(
+      `select id from accounts where id = ? and tenant_id = ?`,
+      accountId,
+      user.tenantId,
+    );
+    if (!account) {
+      fieldError(fields, "accountId", "Choose a valid client account.");
+    }
   }
-}
   if (!REQ_STATUS.includes(status)) fieldError(fields, "status", "Choose a valid status.");
   if (positions == null || !Number.isInteger(positions) || positions < 1) fieldError(fields, "positions", "Position count must be a positive whole number.");
   if (rateMin != null && rateMax != null && rateMax < rateMin) fieldError(fields, "rateMax", "Maximum rate cannot be below the minimum.");
@@ -80,7 +81,7 @@ const status = text(formData.get("status")) || "Open";
     now,
   ];
   if (id) {
-    const previous = one<{ status: string }>(`select status from requirements where id = ? and tenant_id = ?`, id, user.tenantId);
+    const previous = await one<{ status: string }>(`select status from requirements where id = ? and tenant_id = ?`, id, user.tenantId);
     if (!previous) return { error: "That requirement is not available." };
     if (
   previous.status === "Filled" &&
@@ -93,7 +94,7 @@ const status = text(formData.get("status")) || "Open";
   };
 }
     const ok = changed(
-      run(
+      await run(
         `update requirements set
 account_id = ?,
 title = ?,
@@ -128,11 +129,11 @@ version = version + 1
       ),
     );
     if (!ok) return { error: CONFLICT };
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "requirement", recordId: id, summary: `Requirement ${title} is now ${status}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "requirement", recordId: id, summary: `Requirement ${title} is now ${status}.` });
     redirect(`/requirements/${id}?notice=Requirement saved`);
   }
   const requirementId = nid("req");
-  run(
+  await run(
     `insert into requirements (
 id, tenant_id, account_id, title,
 category, work_authorization, requirement_date,
@@ -158,7 +159,7 @@ created_at, updated_at, version
     ...values,
     now,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "requirement", recordId: requirementId, summary: `Created requirement ${title}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "requirement", recordId: requirementId, summary: `Created requirement ${title}.` });
   redirect(`/requirements/${requirementId}?notice=Requirement created`);
 }
 
@@ -219,7 +220,7 @@ export async function saveCandidate(_prev: ActionState, formData: FormData): Pro
   ];
   if (id) {
     const ok = changed(
-      run(
+      await run(
         `update candidates set name = ?, email = ?, phone = ?, skills = ?, experience_years = ?, location = ?, work_auth = ?, availability = ?, rate_expectation = ?, currency = ?, source = ?, status = ?, summary = ?, consent = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         ...common,
@@ -230,7 +231,7 @@ export async function saveCandidate(_prev: ActionState, formData: FormData): Pro
     );
     if (!ok) return { error: CONFLICT };
     if (resumePath) {
-      run(
+      await run(
         `update candidates set resume_name = ?, resume_path = ?, parsed_json = ?, parse_status = 'suggested' where id = ? and tenant_id = ?`,
         resumeName,
         resumePath,
@@ -239,10 +240,10 @@ export async function saveCandidate(_prev: ActionState, formData: FormData): Pro
         user.tenantId,
       );
     }
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "candidate", recordId: id, summary: `Updated candidate ${name}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "candidate", recordId: id, summary: `Updated candidate ${name}.` });
     redirect(`/candidates/${id}?notice=Candidate saved`);
   }
-  run(
+  await run(
     `insert into candidates (id, tenant_id, name, email, phone, skills, experience_years, location, work_auth, availability, rate_expectation, currency, source, status, summary, consent, owner_id, resume_name, resume_path, parsed_json, parse_status, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     candidateId,
@@ -256,7 +257,7 @@ export async function saveCandidate(_prev: ActionState, formData: FormData): Pro
     now,
     now,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "candidate", recordId: candidateId, summary: `Created candidate ${name}.` });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "candidate", recordId: candidateId, summary: `Created candidate ${name}.` });
   redirect(`/candidates/${candidateId}?notice=Candidate created`);
 }
 
@@ -276,7 +277,7 @@ export async function acceptParsed(formData: FormData) {
   const user = await getCurrentUser();
   if (!canWrite(user.role, "candidates")) redirect("/candidates");
   const id = text(formData.get("id"));
-  const row = one<{ parsedJson: string | null; skills: string | null }>(
+  const row = await one<{ parsedJson: string | null; skills: string | null }>(
     `select parsed_json, skills from candidates where id = ? and tenant_id = ?`,
     id,
     user.tenantId,
@@ -284,14 +285,14 @@ export async function acceptParsed(formData: FormData) {
   if (!row?.parsedJson) redirect(`/candidates/${id}`);
   const parsed = JSON.parse(row.parsedJson) as { skills?: string[] };
   const merged = Array.from(new Set([...(row.skills ?? "").split(",").map((item) => item.trim()).filter(Boolean), ...(parsed.skills ?? [])]));
-  run(
+  await run(
     `update candidates set skills = ?, parse_status = 'accepted', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`,
     merged.join(", "),
     nowIso(),
     id,
     user.tenantId,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "accept_parse", recordType: "candidate", recordId: id, summary: "Accepted resume suggestions." });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "accept_parse", recordType: "candidate", recordId: id, summary: "Accepted resume suggestions." });
   redirect(`/candidates/${id}?notice=Suggestions accepted`);
 }
 
@@ -302,8 +303,8 @@ export async function saveSubmission(_prev: ActionState, formData: FormData): Pr
   const requirementId = text(formData.get("requirementId"));
   const status = text(formData.get("status")) || "Draft";
   const fields: Record<string, string> = {};
-  const candidate = one(`select id from candidates where id = ? and tenant_id = ?`, candidateId, user.tenantId);
-  const requirement = one<{ status: string }>(`select status from requirements where id = ? and tenant_id = ?`, requirementId, user.tenantId);
+  const candidate = await one(`select id from candidates where id = ? and tenant_id = ?`, candidateId, user.tenantId);
+  const requirement = await one<{ status: string }>(`select status from requirements where id = ? and tenant_id = ?`, requirementId, user.tenantId);
   if (!candidate) fieldError(fields, "candidateId", "Choose a candidate.");
   if (!requirement) fieldError(fields, "requirementId", "Choose a requirement.");
   if (requirement?.status === "Filled") fieldError(fields, "requirementId", "That requirement is filled. Reopen it before submitting.");
@@ -312,7 +313,7 @@ export async function saveSubmission(_prev: ActionState, formData: FormData): Pr
     fieldError(fields, "notes", "Add a reason for rejection or withdrawal.");
   }
   const id = text(formData.get("id"));
-  const duplicate = one<{ id: string }>(
+  const duplicate = await one<{ id: string }>(
     `select id from submissions where tenant_id = ? and candidate_id = ? and requirement_id = ? and id != ? and status not in ('Rejected','Withdrawn')`,
     user.tenantId,
     candidateId,
@@ -326,7 +327,7 @@ export async function saveSubmission(_prev: ActionState, formData: FormData): Pr
   const now = nowIso();
   if (id) {
     const ok = changed(
-      run(
+      await run(
         `update submissions set candidate_id = ?, requirement_id = ?, proposed_rate = ?, currency = ?, status = ?, notes = ?, updated_at = ?, version = version + 1
          where id = ? and tenant_id = ? and version = ?`,
         candidateId,
@@ -342,11 +343,11 @@ export async function saveSubmission(_prev: ActionState, formData: FormData): Pr
       ),
     );
     if (!ok) return { error: CONFLICT };
-    audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "submission", recordId: id, summary: `Submission status is ${status}.` });
+    await audit({ tenantId: user.tenantId, actorId: user.id, action: "update", recordType: "submission", recordId: id, summary: `Submission status is ${status}.` });
     redirect(`/submissions/${id}?notice=Submission saved`);
   }
   const submissionId = nid("sub");
-  run(
+  await run(
     `insert into submissions (id, tenant_id, candidate_id, requirement_id, recruiter_id, proposed_rate, currency, status, notes, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     submissionId,
@@ -361,7 +362,7 @@ export async function saveSubmission(_prev: ActionState, formData: FormData): Pr
     now,
     now,
   );
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "submission", recordId: submissionId, summary: "Created a candidate submission." });
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "create", recordType: "submission", recordId: submissionId, summary: "Created a candidate submission." });
   redirect(`/submissions/${submissionId}?notice=Submission created`);
 }
 
@@ -373,14 +374,14 @@ export async function saveInterview(_prev: ActionState, formData: FormData): Pro
   const participants = text(formData.get("participants"));
   const outcome = text(formData.get("outcome"));
   const fields: Record<string, string> = {};
-  const submission = one(`select id from submissions where id = ? and tenant_id = ?`, submissionId, user.tenantId);
+  const submission = await one(`select id from submissions where id = ? and tenant_id = ?`, submissionId, user.tenantId);
   if (!submission) fieldError(fields, "submissionId", "Choose a submission.");
   if (!when) fieldError(fields, "scheduledAt", "Date and time are required.");
   if (!participants) fieldError(fields, "participants", "Add at least one participant.");
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const id = nid("int");
   const now = nowIso();
-  run(
+  await run(
     `insert into interviews (id, tenant_id, submission_id, round_name, scheduled_at, mode, participants, feedback, outcome, created_at)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
@@ -395,11 +396,11 @@ export async function saveInterview(_prev: ActionState, formData: FormData): Pro
     now,
   );
   if (outcome === "Advance" || outcome === "Scheduled") {
-    run(`update submissions set status = 'Interview', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, now, submissionId, user.tenantId);
+    await run(`update submissions set status = 'Interview', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, now, submissionId, user.tenantId);
   } else if (outcome === "Reject") {
-    run(`update submissions set status = 'Rejected', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, now, submissionId, user.tenantId);
+    await run(`update submissions set status = 'Rejected', updated_at = ?, version = version + 1 where id = ? and tenant_id = ?`, now, submissionId, user.tenantId);
   }
-  audit({
+  await audit({
     tenantId: user.tenantId,
     actorId: user.id,
     action: "interview",
@@ -417,7 +418,7 @@ export async function savePlacement(_prev: ActionState, formData: FormData): Pro
   const start = text(formData.get("startDate"));
   const end = text(formData.get("endDate"));
   const fields: Record<string, string> = {};
-  const submission = one<{ candidateId: string; requirementId: string; status: string; accountId: string }>(
+  const submission = await one<{ candidateId: string; requirementId: string; status: string; accountId: string }>(
     `select s.candidate_id as candidateId, s.requirement_id as requirementId, s.status, r.account_id as accountId
      from submissions s join requirements r on r.id = s.requirement_id
      where s.id = ? and s.tenant_id = ?`,
@@ -430,13 +431,13 @@ export async function savePlacement(_prev: ActionState, formData: FormData): Pro
   }
   if (!start) fieldError(fields, "startDate", "Start date is required.");
   if (end && end < start) fieldError(fields, "endDate", "End date cannot be before the start date.");
-  if (user.role !== "owner" && user.role !== "admin" && user.role !== "manager" && text(formData.get("override")) === "yes") {
+  if (!canApprove(user.role) && text(formData.get("override")) === "yes") {
     fieldError(fields, "override", "Only a manager or administrator can override selection.");
   }
   if (Object.keys(fields).length) return { fieldErrors: fields };
   const id = nid("plc");
   const now = nowIso();
-  run(
+  await run(
     `insert into placements (id, tenant_id, submission_id, account_id, candidate_id, requirement_id, role, start_date, end_date, bill_rate, pay_rate, currency, owner_id, status, notes, renewal_date, created_at, updated_at, version)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, 1)`,
     id,
@@ -457,7 +458,7 @@ export async function savePlacement(_prev: ActionState, formData: FormData): Pro
     now,
     now,
   );
-  run(`update requirements set status = 'Filled', updated_at = ? where id = ? and tenant_id = ?`, now, submission!.requirementId, user.tenantId);
-  audit({ tenantId: user.tenantId, actorId: user.id, action: "placement", recordType: "placement", recordId: id, summary: "Created a placement from a submission." });
+  await run(`update requirements set status = 'Filled', updated_at = ? where id = ? and tenant_id = ?`, now, submission!.requirementId, user.tenantId);
+  await audit({ tenantId: user.tenantId, actorId: user.id, action: "placement", recordType: "placement", recordId: id, summary: "Created a placement from a submission." });
   redirect(`/placements?notice=Placement created`);
 }
